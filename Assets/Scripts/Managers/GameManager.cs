@@ -6,8 +6,9 @@ public class GameManager : MonoBehaviour
     public static GameManager Instance;
     
     public enum GameMode { Ranked4PlayerFFA, BrainVSBrain }
-    public GameMode currentMode;
-    
+
+    // AI-first default until authoritative online matchmaking is implemented.
+    public GameMode currentMode = GameMode.Ranked4PlayerFFA;
     public int targetPlayerCount = 4;
     
     private void Awake()
@@ -16,9 +17,10 @@ public class GameManager : MonoBehaviour
         {
             Instance = this;
             DontDestroyOnLoad(gameObject);
+            
+            PuzzleAssetLibrary lib = Resources.Load<PuzzleAssetLibrary>("PuzzleAssetLibrary");
+            if (lib != null) lib.Initialize();
 
-            // PuzzleAssetLibrary removed during reconciliation — puzzle prefabs are
-            // wired directly on ArenaManager / RankedMatchManager instead.
             InitializeMusic();
         }
         else

@@ -229,7 +229,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &518923781885180258
 RectTransform:
   m_ObjectHideFlags: 0
@@ -378,7 +378,8 @@ RectTransform:
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
-  m_Children: []
+  m_Children:
+  - {fileID: 6870185250757122817}
   m_Father: {fileID: 1216843931353904506}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
@@ -414,7 +415,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: COMBO RUSH
+  m_text: TARGET SHOOT
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
@@ -503,7 +504,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &6341827054112346785
 RectTransform:
   m_ObjectHideFlags: 0
@@ -809,6 +810,10 @@ MonoBehaviour:
   puzzleTime: 30
   isSolved: 0
   isTimedOut: 0
+  isPlayerControlled: 1
+  isInteractable: 1
+  isInverted: 0
+  freezeTimer: 0
   inputEnabled: 1
   allowAutomatedInput: 0
   difficulty: 1
@@ -823,41 +828,178 @@ MonoBehaviour:
   targetScale: 1.5
   targetDuration: 3.5
   blueShatterFrames:
-  - {fileID: 1260104256688074362, guid: f824916810168674d861331e89c3d21a, type: 3}
-  - {fileID: -7721741736574050354, guid: f824916810168674d861331e89c3d21a, type: 3}
-  - {fileID: 3736634610470929785, guid: f824916810168674d861331e89c3d21a, type: 3}
-  - {fileID: -864741299779339653, guid: f824916810168674d861331e89c3d21a, type: 3}
-  - {fileID: -7973842402711736403, guid: f824916810168674d861331e89c3d21a, type: 3}
-  - {fileID: -7831182296145911873, guid: f824916810168674d861331e89c3d21a, type: 3}
-  - {fileID: -7461271296067935189, guid: f824916810168674d861331e89c3d21a, type: 3}
-  - {fileID: -2081031670597064298, guid: f824916810168674d861331e89c3d21a, type: 3}
+  - {fileID: 21300000, guid: 7ae5d70823c8ab848abe47c6ab51a93b, type: 3}
+  - {fileID: 21300000, guid: 1203cdd6d2ba52b418bf77c2a2a4d985, type: 3}
+  - {fileID: 21300000, guid: 9c6aa0a41992cd8469928b4d1510d294, type: 3}
+  - {fileID: 21300000, guid: 59aaefa5fc6c7204cb5e70b8b216d243, type: 3}
+  - {fileID: 21300000, guid: c08a533a6f8b0f140bbfcc873dcf9254, type: 3}
+  - {fileID: 21300000, guid: 8413b677297e47c42ab271076e2dbe3e, type: 3}
+  - {fileID: 21300000, guid: b2817828a9fe0c94790e32ce70061324, type: 3}
+  - {fileID: 21300000, guid: 93afb681fe9f50d4a84180b9334215c1, type: 3}
   greenShatterFrames:
-  - {fileID: -2535150254122047545, guid: 2b4faf7c6684df445ad98b4bae6b96c5, type: 3}
-  - {fileID: 993784848380981483, guid: 2b4faf7c6684df445ad98b4bae6b96c5, type: 3}
-  - {fileID: 4465983103439607503, guid: 2b4faf7c6684df445ad98b4bae6b96c5, type: 3}
-  - {fileID: 4648813109708331197, guid: 2b4faf7c6684df445ad98b4bae6b96c5, type: 3}
-  - {fileID: 2175729396297540827, guid: 2b4faf7c6684df445ad98b4bae6b96c5, type: 3}
-  - {fileID: -4234448857834035067, guid: 2b4faf7c6684df445ad98b4bae6b96c5, type: 3}
-  - {fileID: 7204555276412697269, guid: 2b4faf7c6684df445ad98b4bae6b96c5, type: 3}
-  - {fileID: -1780428639529936619, guid: 2b4faf7c6684df445ad98b4bae6b96c5, type: 3}
+  - {fileID: 21300000, guid: c9ae9f1bc4aa8ce4391c7bc39bce3711, type: 3}
+  - {fileID: 21300000, guid: cb8c2ca8edfd8254a80bb54dd9cf2150, type: 3}
+  - {fileID: 21300000, guid: 38dc1b816bfb5c549aab7099754534a7, type: 3}
+  - {fileID: 21300000, guid: dc78c6a3a6ca5b8469adbcddd7886091, type: 3}
+  - {fileID: 21300000, guid: ce5d4b5ac0825804d9a87788ba0f00c8, type: 3}
+  - {fileID: 21300000, guid: 17e5d82839c63c34699c68e5d9b3feaa, type: 3}
+  - {fileID: 21300000, guid: f8778fd2c251c67429cd3ac17ea777f1, type: 3}
+  - {fileID: 21300000, guid: 361201dacf33ae74da54f835cc59555f, type: 3}
   purpleShatterFrames:
-  - {fileID: -7365765507727298874, guid: fb5201b571b5b4448bb88c76159f860a, type: 3}
-  - {fileID: -4978869771291371477, guid: fb5201b571b5b4448bb88c76159f860a, type: 3}
-  - {fileID: -5331689857412695735, guid: fb5201b571b5b4448bb88c76159f860a, type: 3}
-  - {fileID: -4952680309126976789, guid: fb5201b571b5b4448bb88c76159f860a, type: 3}
-  - {fileID: 8070034066300034896, guid: fb5201b571b5b4448bb88c76159f860a, type: 3}
-  - {fileID: -7130021813121752373, guid: fb5201b571b5b4448bb88c76159f860a, type: 3}
-  - {fileID: 8596927340756151803, guid: fb5201b571b5b4448bb88c76159f860a, type: 3}
-  - {fileID: -853303438182069608, guid: fb5201b571b5b4448bb88c76159f860a, type: 3}
+  - {fileID: 21300000, guid: 41bc6f77864b8244d87bd118549bde81, type: 3}
+  - {fileID: 21300000, guid: b07c1125369372d469d6bffac691ff14, type: 3}
+  - {fileID: 21300000, guid: 26b1408b1af66cb44a49ae95e0b0bcb5, type: 3}
+  - {fileID: 21300000, guid: ce46187d119762549b412af432185a21, type: 3}
+  - {fileID: 21300000, guid: 1f0b736c16ee23c47a5027a03da5e108, type: 3}
+  - {fileID: 21300000, guid: f095f3f7292d861459866c0c6040f72b, type: 3}
+  - {fileID: 21300000, guid: b6123e04e51b5314dbe2a5b7ee61d919, type: 3}
+  - {fileID: 21300000, guid: a92db6711e1955942a8cc2aeac5cd624, type: 3}
   redShatterFrames:
-  - {fileID: -7733200661097145663, guid: 80b4dfa4c1136ca45ae647e722f04e4c, type: 3}
-  - {fileID: 8875273234902326301, guid: 80b4dfa4c1136ca45ae647e722f04e4c, type: 3}
-  - {fileID: 2922899486319409035, guid: 80b4dfa4c1136ca45ae647e722f04e4c, type: 3}
-  - {fileID: -1011616675072470368, guid: 80b4dfa4c1136ca45ae647e722f04e4c, type: 3}
-  - {fileID: -5130530194520228684, guid: 80b4dfa4c1136ca45ae647e722f04e4c, type: 3}
-  - {fileID: -1210025895612983044, guid: 80b4dfa4c1136ca45ae647e722f04e4c, type: 3}
-  - {fileID: -1846780858771830608, guid: 80b4dfa4c1136ca45ae647e722f04e4c, type: 3}
-  - {fileID: 2150550591442857446, guid: 80b4dfa4c1136ca45ae647e722f04e4c, type: 3}
+  - {fileID: 21300000, guid: eb312d2740fb13b4cbbdee11a18292c3, type: 3}
+  - {fileID: 21300000, guid: 5731a899e9ae67b448fb1f1395b8b9ba, type: 3}
+  - {fileID: 21300000, guid: 84183399c8421884bbb601b37e62ca3a, type: 3}
+  - {fileID: 21300000, guid: 3ed123e3ae764d94ea3242a0303e5a02, type: 3}
+  - {fileID: 21300000, guid: 6a943096f08d4f542b1e4cfa1d72e90d, type: 3}
+  - {fileID: 21300000, guid: b510707fa63473c4eb5535cab8f34f48, type: 3}
+  - {fileID: 21300000, guid: c7f65fedf6e55294f97973463afbd6fc, type: 3}
+  - {fileID: 21300000, guid: ba51d88df2165344b96c67872a52c53d, type: 3}
+--- !u!1 &7012449402216586724
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 6870185250757122817}
+  - component: {fileID: 2086496640807398884}
+  - component: {fileID: 4395702486625775917}
+  m_Layer: 0
+  m_Name: PuzzleHelp
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!224 &6870185250757122817
+RectTransform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7012449402216586724}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 4591037655700865158}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+  m_AnchorMin: {x: 0, y: 0}
+  m_AnchorMax: {x: 1, y: 0}
+  m_AnchoredPosition: {x: 0, y: -2}
+  m_SizeDelta: {x: 0, y: 38}
+  m_Pivot: {x: 0.5, y: 1}
+--- !u!222 &2086496640807398884
+CanvasRenderer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7012449402216586724}
+  m_CullTransparentMesh: 1
+--- !u!114 &4395702486625775917
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7012449402216586724}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f4688fdb7df04437aeb418b961361dc5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.TextMeshPro::TMPro.TextMeshProUGUI
+  m_Material: {fileID: 0}
+  m_Color: {r: 1, g: 1, b: 1, a: 1}
+  m_RaycastTarget: 0
+  m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
+  m_Maskable: 1
+  m_OnCullStateChanged:
+    m_PersistentCalls:
+      m_Calls: []
+  m_text: Hit the targets before they vanish.
+  m_isRightToLeft: 0
+  m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
+  m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
+  m_fontSharedMaterials: []
+  m_fontMaterial: {fileID: 0}
+  m_fontMaterials: []
+  m_fontColor32:
+    serializedVersion: 2
+    rgba: 4294967295
+  m_fontColor: {r: 0.90588236, g: 0.9490196, b: 0.9882353, a: 1}
+  m_enableVertexGradient: 0
+  m_colorMode: 3
+  m_fontColorGradient:
+    topLeft: {r: 1, g: 1, b: 1, a: 1}
+    topRight: {r: 1, g: 1, b: 1, a: 1}
+    bottomLeft: {r: 1, g: 1, b: 1, a: 1}
+    bottomRight: {r: 1, g: 1, b: 1, a: 1}
+  m_fontColorGradientPreset: {fileID: 0}
+  m_spriteAsset: {fileID: 0}
+  m_tintAllSprites: 0
+  m_StyleSheet: {fileID: 0}
+  m_TextStyleHashCode: 0
+  m_overrideHtmlColors: 0
+  m_faceColor:
+    serializedVersion: 2
+    rgba: 4294967295
+  m_fontSize: 24
+  m_fontSizeBase: 24
+  m_fontWeight: 400
+  m_enableAutoSizing: 1
+  m_fontSizeMin: 16.8
+  m_fontSizeMax: 24
+  m_fontStyle: 0
+  m_HorizontalAlignment: 2
+  m_VerticalAlignment: 512
+  m_textAlignment: 65535
+  m_characterSpacing: 0
+  m_characterHorizontalScale: 1
+  m_wordSpacing: 0
+  m_lineSpacing: 0
+  m_lineSpacingMax: 0
+  m_paragraphSpacing: 0
+  m_charWidthMaxAdj: 0
+  m_TextWrappingMode: 1
+  m_wordWrappingRatios: 0.4
+  m_overflowMode: 0
+  m_linkedTextComponent: {fileID: 0}
+  parentLinkedComponent: {fileID: 0}
+  m_enableKerning: 0
+  m_ActiveFontFeatures: 6e72656bu
+  m_enableExtraPadding: 0
+  checkPaddingRequired: 0
+  m_isRichText: 1
+  m_EmojiFallbackSupport: 1
+  m_parseCtrlCharacters: 1
+  m_isOrthographic: 1
+  m_isCullingEnabled: 0
+  m_horizontalMapping: 0
+  m_verticalMapping: 0
+  m_uvLineOffset: 0
+  m_geometrySortingOrder: 0
+  m_IsTextObjectScaleStatic: 0
+  m_VertexBufferAutoSizeReduction: 0
+  m_useMaxVisibleDescender: 1
+  m_pageToDisplay: 1
+  m_margin: {x: 0, y: 0, z: 0, w: 0}
+  m_isUsingLegacyAnimationComponent: 0
+  m_isVolumetricText: 0
+  m_hasFontAssetChanged: 0
+  m_baseMaterial: {fileID: 0}
+  m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
 --- !u!1 &8898074149673361105
 GameObject:
   m_ObjectHideFlags: 0

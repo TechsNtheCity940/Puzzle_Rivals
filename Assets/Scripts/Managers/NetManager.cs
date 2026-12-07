@@ -2,7 +2,6 @@ using UnityEngine;
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using UnityEditor;
 using Unity.Services.Authentication;
 using Unity.Services.Core;
 using UnityEngine.Networking;
@@ -78,7 +77,7 @@ public class NetManager : MonoBehaviour
     
     [Header("Quick Match Settings")]
     [Tooltip("When true, skip live player search and fill lobby with bots immediately (for debugging/testing)")]
-    public bool quickMatchNoLivePlayers = false;
+    public bool quickMatchNoLivePlayers = true;
 
     [Header("State")]
     public bool isConnected = false;
@@ -146,7 +145,7 @@ public class NetManager : MonoBehaviour
     {
         // Try to load from environment first, then fall back to PlayerPrefs
         supabaseUrl = System.Environment.GetEnvironmentVariable("VITE_SUPABASE_URL") ??
-                      PlayerPrefs.GetString("supabase_url", "https://mp.tesana.ai");
+                      PlayerPrefs.GetString("supabase_url", "");
         supabaseApiKey = System.Environment.GetEnvironmentVariable("VITE_SUPABASE_PUBLISHABLE_KEY") ??
                          PlayerPrefs.GetString("supabase_api_key", "");
     }
@@ -178,7 +177,7 @@ public class NetManager : MonoBehaviour
         }
 
         // QUICK MATCH MODE: Skip live player search entirely, fill with bots
-        if (quickMatchNoLivePlayers)
+        if (quickMatchNoLivePlayers || Application.platform == RuntimePlatform.WebGLPlayer || string.IsNullOrWhiteSpace(supabaseUrl))
         {
             Debug.Log("[Matchmaking] Quick Match mode: skipping live player search, filling with bots");
             online = false;
@@ -279,7 +278,8 @@ public class NetManager : MonoBehaviour
         Action<bool> setOnlineCallback, List<int> humans, int localSlot)
     {
         bool online = false;
-        string serverUrl = string.IsNullOrEmpty(supabaseUrl) ? "https://mp.tesana.ai" : supabaseUrl;
+        string serverUrl = supabaseUrl?.TrimEnd('/');
+        if (string.IsNullOrWhiteSpace(serverUrl)) yield break;
         
         float startTime = Time.time;
         float effectiveTimeout = Mathf.Max(1f, Mathf.Min(timeout, 8f));

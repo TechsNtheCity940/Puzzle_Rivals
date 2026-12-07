@@ -1,6 +1,8 @@
 using UnityEngine;
 using UnityEngine.UI;
 using System.Collections;
+using System;
+using Random = UnityEngine.Random;
 using System.Collections.Generic;
 
 public class FFAArenaCharacterController : MonoBehaviour
@@ -16,7 +18,6 @@ public class FFAArenaCharacterController : MonoBehaviour
     public Sprite[] walkLime;
     public Sprite[] walkOrange;
     public float walkFps = 14f;          // cadence while strolling
-    public float panicWalkFps = 22f;     // faster, frantic stride while solving
     public float celebrateWalkFps = 18f; // lively stride while celebrating
 
     // Built at runtime: walk frame set + body animator per character.
@@ -28,7 +29,7 @@ public class FFAArenaCharacterController : MonoBehaviour
     public Image[] handItemImages;
     public Sprite puzzlePieceSprite; // This will be puzzle_icon_neon
     public Sprite bombLitSprite;    // This will be live_bomb_neon
-    public Sprite[] bombHeldFrames; // sliced bomb_held_08f sheet; played while panicking
+    public Sprite[] bombHeldFrames; // held-bomb loop, independent of walk
     public Vector2[] handOffsets = new Vector2[] {
         new Vector2(100f, 240f),  // Magenta (Right)
         new Vector2(-100f, 240f), // Cyan (Left)
@@ -59,28 +60,28 @@ public class FFAArenaCharacterController : MonoBehaviour
     public float itemFloatSpeed = 3f;
     public float itemFloatAmount = 10f;
 
-    [Header("Panic (holding the bomb / solving)")]
-    public float panicShake = 16f;        // horizontal jitter (px)
-    public float panicShakeSpeed = 34f;
-    public float panicHopHeight = 28f;    // frantic little jumps
-    public float panicHopSpeed = 13f;
-    public float panicTremor = 9f;        // trembling rotation (deg)
-    public float panicTremorSpeed = 30f;
-    public float panicScalePulse = 0.09f;
-
     [Header("Celebrate (just solved / passed bomb)")]
     public float celebrateDuration = 1.6f;
     public float celebrateHop = 55f;
     public float celebrateHopSpeed = 10f;
     public float celebrateTilt = 15f;
 
-    private enum CharState { Waiting, Panicking, Celebrating }
+    private enum CharState { Waiting, Celebrating }
 
     private Vector2[] basePositions;
     private Vector3[] baseScale;
     private bool[] isEliminated = new bool[4];
     private float[] individualOffset;
     private int currentBombPlayerId = -1;
+    private int bombInTransitTo = -1;
+    private Coroutine flightRoutine;
+    private Image flightImage;
+    private Sprite[] bombIdleMotion;
+    private Sprite[] bombPassMotion;
+    private Sprite[] bombLandingMotion;
+    private Sprite[] portalMotion;
+    private UISpriteSheetAnimator portalAnimator;
+    private bool bombSpritesLoaded;
 
     // Per-character behaviour state.
     private CharState[] states = new CharState[4];
@@ -149,14 +150,25 @@ public class FFAArenaCharacterController : MonoBehaviour
                 characterImages[i].sprite = walkSets[i][0];
         }
 
+        LoadExistingBombArt();
         // Setup hand items
         RefreshHandItems();
 
         // Initialize FX states
         if (feetBombIcon != null) feetBombIcon.gameObject.SetActive(false);
-        if (exitPortalImage != null) exitPortalImage.gameObject.SetActive(false);
+        if (exitPortalImage != null)
+        {
+            exitPortalImage.raycastTarget = false;
+            exitPortalImage.preserveAspect = true;
+            portalAnimator = exitPortalImage.GetComponent<UISpriteSheetAnimator>();
+            if (portalAnimator == null) portalAnimator = exitPortalImage.gameObject.AddComponent<UISpriteSheetAnimator>();
+            portalAnimator.playOnEnable = false;
+            exitPortalImage.gameObject.SetActive(false);
+        }
         if (explosionImage != null)
         {
+            explosionImage.raycastTarget = false;
+            explosionImage.preserveAspect = true;
             explosionAnimator = explosionImage.GetComponent<UISpriteSheetAnimator>();
             if (explosionAnimator == null)
                 explosionAnimator = explosionImage.gameObject.AddComponent<UISpriteSheetAnimator>();
@@ -196,7 +208,9 @@ public class FFAArenaCharacterController : MonoBehaviour
                 itemAnimators[i] = anim;
             }
 
-            bool hasBomb = (i == currentBombPlayerId);
+            item.raycastTarget = false;
+            item.preserveAspect = true;
+            bool hasBomb = i == currentBombPlayerId && i != bombInTransitTo;
             if (hasBomb)
             {
                 // Animated, sizzling lit bomb clutched by the panicking solver.
@@ -208,7 +222,7 @@ public class FFAArenaCharacterController : MonoBehaviour
                     if (bombLitSprite != null) item.sprite = bombLitSprite;
                 }
                 item.color = Color.white;
-                item.rectTransform.sizeDelta = new Vector2(92f, 92f);
+                item.rectTransform.sizeDelta = new Vector2(115f, 115f);
             }
             else
             {
@@ -218,7 +232,7 @@ public class FFAArenaCharacterController : MonoBehaviour
                 item.rectTransform.sizeDelta = new Vector2(60f, 60f);
             }
 
-            item.gameObject.SetActive(!isEliminated[i]);
+            item.gameObject.SetActive(!isEliminated[i] && i != bombInTransitTo);
         }
     }
 
@@ -237,10 +251,6 @@ public class FFAArenaCharacterController : MonoBehaviour
 
             switch (states[i])
             {
-                case CharState.Panicking:
-                    TickPanic(i, dt, ref offset, ref rotZ, ref sx, ref sy);
-                    SetBodyWalking(i, true, panicWalkFps); // frantic stride in place
-                    break;
                 case CharState.Celebrating:
                     TickCelebrate(i, dt, ref offset, ref rotZ, ref sx, ref sy);
                     SetBodyWalking(i, true, celebrateWalkFps);
@@ -327,7 +337,7 @@ public class FFAArenaCharacterController : MonoBehaviour
             float contact = 1f - bob;
             sx = 1f + contact * 0.05f;
             sy = 1f - contact * 0.05f;
-            rotZ = -facing[i] * 3f * Mathf.Cos(stepPhase[i]);
+            rotZ = 0f;
         }
         else
         {
@@ -335,25 +345,6 @@ public class FFAArenaCharacterController : MonoBehaviour
             offset = new Vector2(paceCurX[i], 0f);
             sy = b;
         }
-    }
-
-    // Panicking: frantically holding the lit bomb while solving — jittery shaking,
-    // little hops and a nervous tremble. Eases back toward platform centre.
-    private void TickPanic(int i, float dt, ref Vector2 offset, ref float rotZ, ref float sx, ref float sy)
-    {
-        float t = Time.time;
-        paceCurX[i] = Mathf.MoveTowards(paceCurX[i], 0f, paceSpeed * dt);
-
-        float shake = Mathf.Sin(t * panicShakeSpeed + individualOffset[i]) * panicShake
-                    + Mathf.Sin(t * panicShakeSpeed * 1.7f + individualOffset[i]) * (panicShake * 0.4f);
-        float hop = Mathf.Abs(Mathf.Sin(t * panicHopSpeed + individualOffset[i])) * panicHopHeight;
-
-        offset = new Vector2(paceCurX[i] + shake, hop);
-        rotZ = Mathf.Sin(t * panicTremorSpeed + individualOffset[i]) * panicTremor;
-
-        float pulse = 1f + Mathf.Sin(t * panicHopSpeed * 2f) * panicScalePulse;
-        sy = pulse;
-        sx = 2f - pulse; // keep apparent volume roughly constant
     }
 
     // Celebrating: brief joyful hopping after solving and passing the bomb on.
@@ -374,7 +365,7 @@ public class FFAArenaCharacterController : MonoBehaviour
         if (stateTimer[i] <= 0f) EnterWaiting(i);
     }
 
-    // Hand item: nervous bomb clutch while panicking, gentle float+spin otherwise.
+    // Hand item: fixed carry pose; only the bomb fuse itself animates.
     private void TickHandItem(int i, float dt)
     {
         if (handItemImages == null || i >= handItemImages.Length) return;
@@ -386,11 +377,8 @@ public class FFAArenaCharacterController : MonoBehaviour
 
         if (i == currentBombPlayerId)
         {
-            float t = Time.time;
-            float jx = Mathf.Sin(t * panicShakeSpeed * 0.9f + individualOffset[i]) * 6f;
-            float jy = Mathf.Abs(Mathf.Sin(t * panicHopSpeed + 1f)) * 6f;
-            irt.anchoredPosition = baseOff + new Vector2(jx, jy);
-            irt.localRotation = Quaternion.Euler(0f, 0f, Mathf.Sin(t * 8f) * 10f);
+            irt.anchoredPosition = new Vector2(Mathf.Sign(baseOff.x)*56f, 96f);
+            irt.localRotation = Quaternion.identity;
         }
         else
         {
@@ -409,18 +397,141 @@ public class FFAArenaCharacterController : MonoBehaviour
         facing[i] = paceTargetX[i] >= paceCurX[i] ? 1 : -1;
     }
 
-    private void EnterPanic(int i)
-    {
-        states[i] = CharState.Panicking;
-        facing[i] = 1; // face forward while panicking (no flip jitter)
-    }
-
     private void EnterCelebrate(int i)
     {
         states[i] = CharState.Celebrating;
         stateTimer[i] = celebrateDuration;
         facing[i] = 1;
     }
+
+    /// Set the authored spawn for a viewport resize without restarting motion.
+    public void SetArenaSpawn(int index, Vector2 anchoredPosition)
+    {
+        if (index < 0 || index >= 4 || characterImages == null ||
+            index >= characterImages.Length || characterImages[index] == null) return;
+        if (basePositions != null) basePositions[index] = anchoredPosition;
+        characterImages[index].rectTransform.anchoredPosition = anchoredPosition;
+    }
+
+    private void LoadExistingBombArt()
+    {
+        if (bombSpritesLoaded) return;
+        bombSpritesLoaded = true;
+        Sprite[] all = Resources.LoadAll<Sprite>("FFABombVfx");
+        Sprite[] held = ReadSequence(all, "held");
+        Sprite[] blast = ReadSequence(all, "explosion");
+        bombIdleMotion = ReadSequence(all, "idle");
+        bombPassMotion = ReadSequence(all, "pass");
+        bombLandingMotion = ReadSequence(all, "landing");
+        portalMotion = ReadSequence(all, "portal");
+        if (held.Length > 0) bombHeldFrames = held;
+        if (blast.Length > 0) explosionFrames = blast;
+    }
+
+    private static Sprite[] ReadSequence(Sprite[] all, string key)
+    {
+        Sprite[] result = Array.FindAll(all, s => s != null && s.name.StartsWith(key + "_", StringComparison.Ordinal));
+        Array.Sort(result, (a, b) => string.CompareOrdinal(a.name, b.name));
+        return result;
+    }
+
+    private RectTransform HandAt(int index)
+    {
+        if (index < 0 || index >= 4) return null;
+        if (handItemImages != null && index < handItemImages.Length && handItemImages[index] != null)
+            return handItemImages[index].rectTransform;
+        return characterImages != null && index < characterImages.Length && characterImages[index] != null
+            ? characterImages[index].rectTransform : null;
+    }
+
+    private static Vector3 CenterWorld(RectTransform rect) => rect.TransformPoint(rect.rect.center);
+
+    private void CancelBombPresentation()
+    {
+        if (flightRoutine != null) StopCoroutine(flightRoutine);
+        flightRoutine = null;
+        bombInTransitTo = -1;
+        if (flightImage != null) flightImage.gameObject.SetActive(false);
+    }
+
+    private void QueueBombPresentation(int previous, int next)
+    {
+        CancelBombPresentation();
+        if (next < 0 || next >= 4 || isEliminated[next] || HandAt(next) == null || !isActiveAndEnabled) return;
+        LoadExistingBombArt();
+        Sprite[] initial = previous >= 0 ? bombPassMotion : bombIdleMotion;
+        if (initial == null || initial.Length == 0 || bombLandingMotion == null || bombLandingMotion.Length == 0) return;
+        if (flightImage == null)
+        {
+            var go = new GameObject("BombTransitVFX", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            var rt = (RectTransform)go.transform;
+            rt.SetParent(transform, false);
+            rt.anchorMin = rt.anchorMax = new Vector2(.5f, .5f);
+            rt.pivot = new Vector2(.5f, .5f);
+            // A short toss can cross the live board. Draw it above the board
+            // without a raycaster, so it never intercepts a move.
+            var sourceCanvas = GetComponentInParent<Canvas>();
+            var layer = go.AddComponent<Canvas>();
+            layer.overrideSorting = true;
+            if (sourceCanvas != null)
+            {
+                layer.sortingLayerID = sourceCanvas.sortingLayerID;
+                layer.sortingOrder = sourceCanvas.sortingOrder + 12;
+            }
+            flightImage = go.GetComponent<Image>();
+            flightImage.raycastTarget = false;
+            flightImage.preserveAspect = true;
+        }
+        bombInTransitTo = next;
+        flightRoutine = StartCoroutine(PlayBombPresentation(previous, next, initial));
+    }
+
+    private IEnumerator PlayBombPresentation(int previous, int next, Sprite[] initial)
+    {
+        RectTransform target = HandAt(next);
+        RectTransform origin = HandAt(previous);
+        var parent = (RectTransform)transform;
+        var rt = flightImage.rectTransform;
+        rt.SetAsLastSibling();
+        rt.localRotation = Quaternion.identity;
+        rt.sizeDelta = new Vector2(145f, 145f);
+        flightImage.color = Color.white;
+        flightImage.gameObject.SetActive(true);
+        Vector3 from = origin != null ? parent.InverseTransformPoint(CenterWorld(origin)) :
+            parent.InverseTransformPoint(CenterWorld(target)) + new Vector3(0f, 64f);
+        float duration = previous >= 0 ? .36f : .24f;
+        float elapsed = 0f;
+        while (elapsed < duration && target != null)
+        {
+            float t = Mathf.Clamp01(elapsed / duration);
+            Vector3 to = parent.InverseTransformPoint(CenterWorld(target));
+            float height = previous >= 0 ? Mathf.Clamp(Vector3.Distance(from, to) * .13f, 45f, 145f) : 0f;
+            rt.localPosition = Vector3.Lerp(from, to, t) + Vector3.up * (Mathf.Sin(t * Mathf.PI) * height);
+            // Selected authored toss cells face right, with the trail behind them.
+            rt.localScale = new Vector3(previous >= 0 && to.x < from.x ? -1f : 1f, 1f, 1f);
+            flightImage.sprite = initial[Mathf.Min(initial.Length - 1, (int)(t * initial.Length))];
+            yield return null;
+            elapsed += Time.deltaTime;
+        }
+        float settle = .21f;
+        elapsed = 0f;
+        rt.localScale = Vector3.one;
+        while (target != null && elapsed < settle)
+        {
+            float t = Mathf.Clamp01(elapsed / settle);
+            rt.localPosition = parent.InverseTransformPoint(CenterWorld(target));
+            rt.sizeDelta = Vector2.one * Mathf.Lerp(145f, 115f, t);
+            flightImage.sprite = bombLandingMotion[Mathf.Min(bombLandingMotion.Length - 1, (int)(t * bombLandingMotion.Length))];
+            yield return null;
+            elapsed += Time.deltaTime;
+        }
+        flightImage.gameObject.SetActive(false);
+        bombInTransitTo = -1;
+        flightRoutine = null;
+        RefreshHandItems();
+    }
+
+    private void OnDisable() => CancelBombPresentation();
 
     public void UpdateBombHolder(Player currentHolder)
     {
@@ -436,10 +547,11 @@ public class FFAArenaCharacterController : MonoBehaviour
         if (prevId >= 0 && prevId < 4 && !isEliminated[prevId])
             EnterCelebrate(prevId);
 
-        // The new holder is now frantically solving -> panic with the lit bomb.
+        // Holding a live bomb changes the carried item, not walking speed or pose.
         if (newId >= 0 && newId < 4 && !isEliminated[newId])
-            EnterPanic(newId);
+            states[newId] = CharState.Waiting;
 
+        QueueBombPresentation(prevId, newId);
         RefreshHandItems();
     }
 
@@ -457,20 +569,29 @@ public class FFAArenaCharacterController : MonoBehaviour
     private IEnumerator EliminationRoutine(int id, System.Action onComplete)
     {
         isEliminated[id] = true;
+        if (bombInTransitTo == id)
+        {
+            CancelBombPresentation();
+            RefreshHandItems();
+        }
         if (handItemImages != null && id < handItemImages.Length && handItemImages[id] != null)
             handItemImages[id].gameObject.SetActive(false);
 
-        Vector2 pos = basePositions[id];
+        var character = characterImages != null && id < characterImages.Length
+            ? characterImages[id] : null;
+        Vector3 bodyCenter = character != null ? CenterWorld(character.rectTransform) : transform.position;
+        Vector3 feetCenter = character != null ? character.rectTransform.position : bodyCenter;
 
         // --- Step 1: Play Explosion on the Platform ---
         if (explosionImage != null)
         {
             explosionImage.gameObject.SetActive(true);
-            explosionImage.rectTransform.anchoredPosition = pos + new Vector2(0f, 100f); // center of character
-            explosionImage.rectTransform.localScale = Vector3.one * 0.1f;
+            explosionImage.rectTransform.position = bodyCenter;
+            explosionImage.rectTransform.sizeDelta = Vector2.one * 290f;
+            explosionImage.rectTransform.localScale = Vector3.one * .30f;
             explosionImage.color = Color.white;
             if (explosionAnimator != null && explosionFrames != null && explosionFrames.Length > 0)
-                explosionAnimator.PlaySet(explosionFrames, explosionFps, false);
+                explosionAnimator.PlaySet(explosionFrames, Mathf.Max(1f, explosionFrames.Length / .5f), false);
 
             // Fast scale up and fade out while the sprite-sheet frames play.
             float elapsed = 0f;
@@ -479,18 +600,21 @@ public class FFAArenaCharacterController : MonoBehaviour
             {
                 elapsed += Time.deltaTime;
                 float t = elapsed / duration;
-                explosionImage.rectTransform.localScale = Vector3.Lerp(Vector3.one * 0.1f, Vector3.one * 3f, t);
-                explosionImage.color = new Color(1f, 1f, 1f, 1f - t);
+                explosionImage.rectTransform.localScale = Vector3.one * Mathf.Lerp(.30f, 1.55f, 1f - (1f - t) * (1f - t));
+                explosionImage.color = new Color(1f, 1f, 1f, 1f - t * t);
                 yield return null;
             }
             explosionImage.gameObject.SetActive(false);
         }
 
         // --- Step 2: Open Green Exit Portal ---
-        if (exitPortalImage != null && characterImages[id] != null)
+        if (exitPortalImage != null && character != null)
         {
             exitPortalImage.gameObject.SetActive(true);
-            exitPortalImage.rectTransform.anchoredPosition = pos + new Vector2(0f, -50f);
+            exitPortalImage.rectTransform.position = feetCenter;
+            exitPortalImage.rectTransform.localRotation = Quaternion.identity;
+            if (portalAnimator != null && portalMotion != null && portalMotion.Length > 0)
+                portalAnimator.PlaySet(portalMotion, 20f, true);
             exitPortalImage.rectTransform.localScale = Vector3.zero;
 
             // Spin and scale up portal
@@ -531,15 +655,13 @@ public class FFAArenaCharacterController : MonoBehaviour
                 exitPortalImage.rectTransform.Rotate(0f, 0f, 360f * Time.deltaTime);
                 yield return null;
             }
+            if (portalAnimator != null) portalAnimator.Stop();
             exitPortalImage.gameObject.SetActive(false);
         }
         else
         {
             // Fallback
-            if (characterImages[id] != null)
-            {
-                characterImages[id].gameObject.SetActive(false);
-            }
+            if (character != null) character.gameObject.SetActive(false);
         }
 
         onComplete?.Invoke();

@@ -1,338 +1,321 @@
-using System;
+using System.Linq;
+using UnityEngine;
+using UnityEngine.UI;
 using System.Collections;
 using System.Collections.Generic;
-using UnityEngine;
+using TMPro;
 
-// "Follow the rule" puzzle rendered as a Canvas overlay. Each round shows a rule
-// (e.g. "Tap all RED tiles"); the player taps matching tiles for points. Solved
-// when the score reaches a difficulty-scaled target.
 public class RuleBreakerPuzzle : BasePuzzle
 {
-    [Header("RuleBreaker")]
-    public int columns = 5;
-    public int rows = 5;
+    public int columns = 6;
+    public int rows = 6;
     public GameObject tilePrefab;
-    public RectTransform gridContainer;
-    public float tileSpacing = 110f;
-    public TMPro.TMP_Text ruleDescriptionText;
-    public TMPro.TMP_Text ruleTimerText;
-    public TMPro.TMP_Text scoreText;
+    public Transform gridContainer;
+    public float tileSpacing = 75f;
+
+    [Header("UI")]
+    public TextMeshProUGUI ruleDescriptionText;
+    public TextMeshProUGUI ruleTimerText;
+    public TextMeshProUGUI scoreText;
+
+    [Header("Assets")]
     public Sprite[] shapeSprites;
-    public Color[] tileColors;
+    public Sprite[] confirmFrames;
+    public Color[] tileColors = { Color.red, Color.blue, Color.green, Color.yellow, Color.cyan };
 
-    private const float RuleDuration = 8f;
-    private const int CorrectPoints = 10;
-    private const int WrongPenalty = 5;
+    private RuleBreakerTile[,] grid;
+    private List<RuleBreakerTile> selectedTiles = new List<RuleBreakerTile>();
+    
+    private enum RuleType { ColorMatch, SumMatch, ShapeMatch, Symmetry }
+    private RuleType currentRule;
+    private int ruleParameter; // Target sum, required count, etc.
+    private float ruleChangeTimer;
+    private float ruleChangeInterval = 20f;
+    
+    private const int PointsPerSet=50;
+    private int currentScore;
+    private int winScore=250;
+    public int Score => currentScore;
+    public int GoalScore => winScore;
+    public int CompletedSets => currentScore/PointsPerSet;
+    public int RequiredSets => winScore/PointsPerSet;
 
-    private readonly List<RuleBreakerTile> _tiles = new List<RuleBreakerTile>();
-    private int _score;
-    private int _target;
-    private Func<RuleBreakerTile, bool> _ruleMatch;
-    private float _ruleTimer;
-    private bool _ruleActive;
-    private int _matchingRemaining;
-    private Coroutine _scoreFlash;
-
-    protected override void BuildBoard()
+    public override void InitializePuzzle()
     {
-        _target = 60 + difficulty * 40;
-        _score = 0;
+        puzzleName = "Rule Breaker";
+        currentScore=0;
+        winScore=ScoreGoalCurve.Rule(difficulty);
+        GenerateGrid();
+        SwitchRule();
+        UpdateUI();
+    }
 
-        if (gridContainer != null)
+    public override void ScramblePuzzle()
+    {
+        // Reshuffle the current grid without deleting score already earned.
+        GenerateGrid();
+        SwitchRule(forceDifferent:true);
+        UpdateUI();
+    }
+
+    private void GenerateGrid()
+    {
+        foreach(Transform child in gridContainer)
         {
-            for (int i = gridContainer.childCount - 1; i >= 0; i--)
+            child.gameObject.SetActive(false);
+            Destroy(child.gameObject);
+        }
+        grid = new RuleBreakerTile[columns, rows];
+
+        for (int x = 0; x < columns; x++)
+        {
+            for (int y = 0; y < rows; y++)
             {
-                GameObject child = gridContainer.GetChild(i).gameObject;
-                if (Application.isPlaying) UnityEngine.Object.Destroy(child);
-                else UnityEngine.Object.DestroyImmediate(child);
+                CreateTile(x, y);
             }
         }
-        _tiles.Clear();
-
-        int cols = Mathf.Max(1, columns);
-        int rws = Mathf.Max(1, rows);
-
-        // Fit the grid to the container so tiles never overflow or overlap. Each
-        // tile is also sized to the spacing (the prefab default was a fixed 100px).
-        if (gridContainer != null)
-        {
-            float availW = gridContainer.rect.width;
-            float availH = gridContainer.rect.height;
-            if (availW > 1f && availH > 1f)
-                tileSpacing = Mathf.Min(availW / cols, availH / rws) * 0.96f;
-        }
-        float tileSize = tileSpacing * 0.92f;
-
-        int colorCount = (tileColors != null) ? tileColors.Length : 0;
-        int shapeCount = (shapeSprites != null) ? shapeSprites.Length : 0;
-
-        float centerX = (cols - 1) * tileSpacing * 0.5f;
-        float centerY = (rws - 1) * tileSpacing * 0.5f;
-
-        for (int row = 0; row < rws; row++)
-        {
-            for (int col = 0; col < cols; col++)
-            {
-                GameObject go = UnityEngine.Object.Instantiate(tilePrefab, gridContainer);
-                RectTransform rt = (RectTransform)go.transform;
-                rt.anchoredPosition = new Vector2(col * tileSpacing - centerX, -(row * tileSpacing) + centerY);
-                rt.sizeDelta = new Vector2(tileSize, tileSize);
-
-                RuleBreakerTile tile = go.GetComponent<RuleBreakerTile>();
-                int number = rng.Next(1, 10); // 1..9
-                int colorID = colorCount > 0 ? rng.Next(0, colorCount) : 0;
-                int shapeID = shapeCount > 0 ? rng.Next(0, shapeCount) : 0;
-                tile.Init(col, row, number, colorID, shapeID, tileColors, shapeSprites);
-                tile.OnClicked += OnTileClicked;
-                _tiles.Add(tile);
-            }
-        }
-
-        UpdateScore();
-        GenerateRule();
     }
 
-    private void GenerateRule()
+    private Vector2 BoardPosition(int x, int y) => new Vector2((x - (columns - 1) * 0.5f) * tileSpacing, (y - (rows - 1) * 0.5f) * tileSpacing);
+
+    private void CreateTile(int x, int y)
     {
-        // Fresh round: clear previous selections so the whole board is available.
-        for (int i = 0; i < _tiles.Count; i++)
+        GameObject go = Instantiate(tilePrefab, gridContainer);
+        RectTransform rect = go.GetComponent<RectTransform>();
+        rect.anchoredPosition = BoardPosition(x, y);
+
+        RuleBreakerTile tile = go.GetComponent<RuleBreakerTile>();
+        int num = rng.Next(1, 10);
+        
+        int colorCount = (PuzzleAssetLibrary.Instance != null && PuzzleAssetLibrary.Instance.ruleColors != null && PuzzleAssetLibrary.Instance.ruleColors.Length > 0) 
+            ? PuzzleAssetLibrary.Instance.ruleColors.Length : tileColors.Length;
+        int colorIdx = rng.Next(0, colorCount);
+        Color color = (PuzzleAssetLibrary.Instance != null && PuzzleAssetLibrary.Instance.ruleColors != null && PuzzleAssetLibrary.Instance.ruleColors.Length > colorIdx)
+            ? PuzzleAssetLibrary.Instance.ruleColors[colorIdx] : tileColors[colorIdx];
+
+        Sprite[] availableShapes = shapeSprites != null && shapeSprites.Length > 0
+            ? shapeSprites : PuzzleAssetLibrary.Instance?.ruleShapes;
+        int shapeCount = availableShapes != null ? availableShapes.Length : 0;
+        int shapeIdx = rng.Next(0, shapeCount);
+        Sprite shape = shapeCount > 0 ? availableShapes[shapeIdx] : null;
+
+        tile.Setup(x, y, this, num, colorIdx, shapeIdx, color, shape);
+        grid[x, y] = tile;
+        
+        Button btn = go.GetComponent<Button>();
+        if(btn!=null)
         {
-            _tiles[i].SetSelected(false);
-        }
-
-        int colorCount = (tileColors != null) ? tileColors.Length : 0;
-        int shapeCount = (shapeSprites != null) ? shapeSprites.Length : 0;
-
-        // Candidate rule builders. Each returns true and fills out the rule if it
-        // currently matches at least one tile.
-        List<int> order = new List<int> { 0, 1, 2, 3 };
-        Shuffle(order);
-
-        foreach (int type in order)
-        {
-            Func<RuleBreakerTile, bool> match = null;
-            string desc = null;
-
-            switch (type)
-            {
-                case 0: // colour
-                    if (colorCount > 0)
-                    {
-                        int cid = _tiles[rng.Next(0, _tiles.Count)].colorID;
-                        match = t => t.colorID == cid;
-                        desc = "Tap all " + ColorName(tileColors[Mathf.Clamp(cid, 0, colorCount - 1)]) + " tiles";
-                    }
-                    break;
-                case 1: // even
-                    match = t => t.number % 2 == 0;
-                    desc = "Tap EVEN numbers";
-                    break;
-                case 2: // greater than threshold
-                    int thr = 4 + rng.Next(0, 3); // 4..6
-                    match = t => t.number > thr;
-                    desc = "Tap tiles with number > " + thr;
-                    break;
-                case 3: // shape
-                    if (shapeCount > 0)
-                    {
-                        int sid = _tiles[rng.Next(0, _tiles.Count)].shapeID;
-                        match = t => t.shapeID == sid;
-                        desc = "Tap all " + ShapeName(sid) + " tiles";
-                    }
-                    break;
-            }
-
-            if (match != null && CountMatching(match) > 0)
-            {
-                ApplyRule(match, desc);
-                return;
-            }
-        }
-
-        // Guaranteed fallback: every tile with a number > 0 matches.
-        ApplyRule(t => t.number > 0, "Tap ALL tiles");
-    }
-
-    private void ApplyRule(Func<RuleBreakerTile, bool> match, string description)
-    {
-        _ruleMatch = match;
-        _matchingRemaining = CountMatching(match);
-        _ruleTimer = RuleDuration;
-        _ruleActive = true;
-        if (ruleDescriptionText != null) ruleDescriptionText.text = description;
-        UpdateRuleTimerText();
-    }
-
-    private int CountMatching(Func<RuleBreakerTile, bool> match)
-    {
-        int count = 0;
-        for (int i = 0; i < _tiles.Count; i++)
-        {
-            if (!_tiles[i].isSelected && match(_tiles[i])) count++;
-        }
-        return count;
-    }
-
-    private void OnTileClicked(RuleBreakerTile tile)
-    {
-        if (!CanAcceptInput()) return;
-        if (tile.isSelected) return;
-        if (_ruleMatch == null) return;
-
-        if (_ruleMatch(tile))
-        {
-            ApplyCorrect(tile);
-        }
-        else
-        {
-            _score -= WrongPenalty;
-            UpdateScore();
-            FlashWrong();
-        }
-    }
-
-    private void ApplyCorrect(RuleBreakerTile tile)
-    {
-        tile.SetSelected(true);
-        tile.GetComponent<GridTile>()?.Pulse(1.3f, 0.2f);
-        _score += CorrectPoints;
-        _matchingRemaining--;
-        UpdateScore();
-
-        if (_score >= _target)
-        {
-            _ruleActive = false;
-            if (ruleDescriptionText != null) ruleDescriptionText.text = "SOLVED!";
-            Solve();
-            return;
-        }
-
-        if (_matchingRemaining <= 0)
-        {
-            GenerateRule();
+            // The canonical prefab already wires this callback. Adding it
+            // again selected and immediately deselected the same tile.
+            var click=btn.onClick;
+            for(int i=0;i<click.GetPersistentEventCount();i++)
+                if(click.GetPersistentTarget(i)==tile &&
+                   click.GetPersistentMethodName(i)==nameof(RuleBreakerTile.OnClick) &&
+                   click.GetPersistentListenerState(i)!=UnityEngine.Events.UnityEventCallState.Off)
+                    return;
+            click.AddListener(tile.OnClick);
         }
     }
 
     protected override void Update()
     {
         base.Update();
+        if (!isRunning || isSolved || isTimedOut || freezeTimer > 0f) return;
 
-        if (!_ruleActive) return;
-        if (!CanAcceptInput()) return; // also pauses the rule timer while frozen
+        ruleChangeTimer -= Time.deltaTime;
+        if (ruleTimerText != null) ruleTimerText.text = $"Rule Change: {Mathf.CeilToInt(ruleChangeTimer)}s";
 
-        _ruleTimer -= Time.deltaTime;
-        if (_ruleTimer < 0f) _ruleTimer = 0f;
-        UpdateRuleTimerText();
+        if (ruleChangeTimer <= 0) SwitchRule(true);
+    }
 
-        if (_ruleTimer <= 0f)
+    private void SwitchRule(bool forceDifferent = false)
+    {
+        int next=forceDifferent?rng.Next(0,3):rng.Next(0,4);
+        if(forceDifferent && next>=(int)currentRule)next++;
+        currentRule=(RuleType)next;
+        ruleChangeTimer = ruleChangeInterval;
+        if(ruleTimerText!=null)ruleTimerText.text = $"Rule Change: {Mathf.CeilToInt(ruleChangeTimer)}s";
+        selectedTiles.Clear();
+        // Deselect all
+        foreach (var tile in grid) if (tile != null) tile.SetSelected(false);
+
+        ruleParameter = currentRule switch {
+            RuleType.ColorMatch => rng.Next(3, 6), RuleType.SumMatch => rng.Next(8, 20),
+            RuleType.ShapeMatch => rng.Next(3,5), _ => rng.Next(0, 2)
+        };
+        EnsureFeasibleRule();
+    }
+
+    private void EnsureFeasibleRule()
+    {
+        if (ChooseLegalSet() == null)
         {
-            // Ran out of time on this rule: roll a new one.
-            GenerateRule();
+            if(currentRule==RuleType.ColorMatch || currentRule==RuleType.ShapeMatch)
+            {
+                var max = grid.Cast<RuleBreakerTile>().Where(t=>t!=null)
+                    .GroupBy(t=>currentRule==RuleType.ColorMatch?t.colorID:t.shapeID)
+                    .Select(g=>g.Count()).DefaultIfEmpty(0).Max();
+                ruleParameter=Mathf.Min(ruleParameter,max);
+            }
+            if(currentRule==RuleType.SumMatch)
+            {
+                var pair=grid.Cast<RuleBreakerTile>().Where(t=>t!=null).Take(2).ToArray();
+                if(pair.Length==2)ruleParameter=pair[0].number+pair[1].number;
+            }
         }
+        if (ruleDescriptionText != null)
+            ruleDescriptionText.text = currentRule switch {
+                RuleType.ColorMatch => $"Pick {ruleParameter} of the same COLOR",
+                RuleType.SumMatch => $"Pick tiles totaling exactly {ruleParameter}",
+                RuleType.ShapeMatch => $"Pick {ruleParameter} of the same SHAPE",
+                _ => ruleParameter == 0 ? "Pick 2 mirrored across the horizontal center" :
+                    "Pick 2 mirrored across the vertical center"
+            };
+    }
+
+    private List<RuleBreakerTile> ChooseLegalSet()
+    {
+        var tiles = grid.Cast<RuleBreakerTile>().Where(t=>t!=null).ToArray();
+        if (currentRule == RuleType.ColorMatch || currentRule == RuleType.ShapeMatch)
+            return tiles.GroupBy(t=>currentRule==RuleType.ColorMatch?t.colorID:t.shapeID)
+                .Where(g=>ruleParameter>0 && g.Count()>=ruleParameter).Select(g=>g.Take(ruleParameter).ToList()).FirstOrDefault();
+        if (currentRule == RuleType.Symmetry)
+        {
+            foreach (var t in tiles)
+            {
+                var other=ruleParameter==0 ? grid[t.x,rows-1-t.y] : grid[columns-1-t.x,t.y];
+                if(other!=null && other!=t)return new List<RuleBreakerTile>{t,other};
+            }
+            return null;
+        }
+        var sums = new List<RuleBreakerTile>[ruleParameter+1];
+        sums[0] = new List<RuleBreakerTile>();
+        foreach(var tile in tiles)
+            for(int total=ruleParameter;total>=tile.number;total--)
+                if(sums[total]==null && sums[total-tile.number]!=null)
+                    sums[total]=new List<RuleBreakerTile>(sums[total-tile.number]){tile};
+        return sums[ruleParameter];
     }
 
     public override void AutoSolveChunk()
     {
-        RuleBreakerTile tile = FindMatchingUnselected();
-        if (tile == null)
+        if(!CanAcceptInput())return;
+        var move=ChooseLegalSet();
+        if(move==null)return;
+        if(selectedTiles.Any(tile=>!move.Contains(tile)))ClearSelection();
+        foreach(var tile in move)
+            if(!selectedTiles.Contains(tile))OnTileClicked(tile);
+    }
+
+    public void OnTileClicked(RuleBreakerTile tile)
+    {
+        if (!CanAcceptInput() || tile == null || grid[tile.x,tile.y] != tile) return;
+        if (selectedTiles.Contains(tile))
         {
-            GenerateRule();
-            tile = FindMatchingUnselected();
+            selectedTiles.Remove(tile);
+            tile.SetSelected(false);
         }
-        if (tile == null) return;
-        ApplyCorrect(tile);
-    }
-
-    private RuleBreakerTile FindMatchingUnselected()
-    {
-        if (_ruleMatch == null) return null;
-        for (int i = 0; i < _tiles.Count; i++)
+        else
         {
-            if (!_tiles[i].isSelected && _ruleMatch(_tiles[i])) return _tiles[i];
-        }
-        return null;
-    }
-
-    private void UpdateScore()
-    {
-        if (scoreText != null) scoreText.text = "SCORE: " + _score;
-    }
-
-    private void UpdateRuleTimerText()
-    {
-        if (ruleTimerText != null) ruleTimerText.text = "TIME " + Mathf.CeilToInt(_ruleTimer);
-    }
-
-    private void FlashWrong()
-    {
-        if (scoreText == null) return;
-        if (_scoreFlash != null) StopCoroutine(_scoreFlash);
-        _scoreFlash = StartCoroutine(FlashScoreRoutine());
-    }
-
-    private IEnumerator FlashScoreRoutine()
-    {
-        Color original = scoreText.color;
-        scoreText.color = new Color(0.95f, 0.3f, 0.3f, 1f);
-        yield return new WaitForSeconds(0.2f);
-        scoreText.color = original;
-        _scoreFlash = null;
-    }
-
-    // Map an arbitrary colour to the nearest common colour name for the rule text.
-    private static string ColorName(Color c)
-    {
-        var named = new (string name, Color col)[]
-        {
-            ("RED", new Color(0.9f, 0.15f, 0.15f)),
-            ("GREEN", new Color(0.2f, 0.7f, 0.25f)),
-            ("BLUE", new Color(0.2f, 0.4f, 0.9f)),
-            ("YELLOW", new Color(0.95f, 0.9f, 0.2f)),
-            ("ORANGE", new Color(0.95f, 0.6f, 0.2f)),
-            ("PURPLE", new Color(0.6f, 0.25f, 0.8f)),
-            ("CYAN", new Color(0.25f, 0.8f, 0.85f)),
-            ("WHITE", new Color(0.95f, 0.95f, 0.95f)),
-            ("BLACK", new Color(0.1f, 0.1f, 0.1f)),
-        };
-
-        string best = "COLORED";
-        float bestDist = float.MaxValue;
-        foreach (var entry in named)
-        {
-            float dr = c.r - entry.col.r;
-            float dg = c.g - entry.col.g;
-            float db = c.b - entry.col.b;
-            float dist = dr * dr + dg * dg + db * db;
-            if (dist < bestDist)
-            {
-                bestDist = dist;
-                best = entry.name;
-            }
-        }
-        return best;
-    }
-
-    private string ShapeName(int shapeID)
-    {
-        if (shapeSprites != null && shapeID >= 0 && shapeID < shapeSprites.Length && shapeSprites[shapeID] != null)
-        {
-            // Sprites are named like "rb_shape_circle" -> show just "CIRCLE".
-            string raw = shapeSprites[shapeID].name;
-            int us = raw.LastIndexOf('_');
-            string clean = (us >= 0 && us < raw.Length - 1) ? raw.Substring(us + 1) : raw;
-            return clean.ToUpperInvariant();
-        }
-        return "SHAPE " + shapeID;
-    }
-
-    private void Shuffle<T>(IList<T> list)
-    {
-        for (int i = list.Count - 1; i > 0; i--)
-        {
-            int j = rng.Next(i + 1);
-            T tmp = list[i];
-            list[i] = list[j];
-            list[j] = tmp;
+            selectedTiles.Add(tile);
+            tile.SetSelected(true);
+            CheckRule();
         }
     }
+
+    private void CheckRule()
+    {
+        bool success = false;
+        switch (currentRule)
+        {
+            case RuleType.ColorMatch:
+                if (selectedTiles.Count == ruleParameter)
+                {
+                    int firstColor = selectedTiles[0].colorID;
+                    success = selectedTiles.TrueForAll(t => t.colorID == firstColor);
+                }
+                break;
+            case RuleType.SumMatch:
+                int sum = 0;
+                foreach (var t in selectedTiles) sum += t.number;
+                if (sum == ruleParameter) success = true;
+                else if (sum > ruleParameter)
+                {
+                    RejectSelection();
+                }
+                break;
+case RuleType.ShapeMatch:
+                if (selectedTiles.Count == ruleParameter)
+                {
+                    int firstShape = selectedTiles[0].shapeID;
+                    success = selectedTiles.TrueForAll(t => t.shapeID == firstShape);
+                }
+                break;
+            case RuleType.Symmetry:
+                if (selectedTiles.Count == 2)
+                {
+                    RuleBreakerTile t1 = selectedTiles[0];
+                    RuleBreakerTile t2 = selectedTiles[1];
+                    if (ruleParameter == 0) // Horizontal mirror
+                        success = (t1.x == t2.x && t1.y == (rows - 1 - t2.y));
+                    else // Vertical mirror
+                        success = (t1.y == t2.y && t1.x == (columns - 1 - t2.x));
+                    
+                    if (!success) RejectSelection();
+                }
+                break;
+        }
+
+        if (success) ProcessSolve();
+        else if ((currentRule == RuleType.ColorMatch || currentRule == RuleType.ShapeMatch) && selectedTiles.Count >= ruleParameter) RejectSelection();
+    }
+
+    private void RejectSelection()
+    {
+        PlayErrorSound();
+        if(selectedTiles.Count>0 && VFXManager.Instance!=null)
+            VFXManager.Instance.PlayWrongEffect(selectedTiles[selectedTiles.Count-1].transform.position);
+        ClearSelection();
+    }
+
+    private void ClearSelection()
+    {
+        foreach (var t in selectedTiles) t.SetSelected(false);
+        selectedTiles.Clear();
+    }
+
+    private void ProcessSolve()
+    {
+        currentScore += PointsPerSet;
+        UpdateUI();
+
+        if (VFXManager.Instance != null)
+        {
+            // Play effect at the first selected tile position
+            VFXManager.Instance.PlaySolveEffect(selectedTiles[0].transform.position);
+        }
+
+        // Remove and Respawn
+foreach (var t in selectedTiles)
+        {
+            int x = t.x;
+            int y = t.y;
+            PuzzleBoardArtBurst.Play((RectTransform)t.transform, confirmFrames, new Color(.9f,1f,.85f), .94f);
+            t.gameObject.SetActive(false);
+            Destroy(t.gameObject);
+            CreateTile(x, y);
+        }
+        selectedTiles.Clear();
+
+        if (currentScore >= winScore) SolvePuzzle();
+        else if(CompletedSets%2==0)SwitchRule(true);
+        else EnsureFeasibleRule();
+    }
+
+    private void UpdateUI()
+    {
+        if (scoreText != null) scoreText.text = $"SCORE {currentScore}/{winScore} | +{PointsPerSet} PER SET";
+    }
+
+    public override void HandlePlayerInput(Vector2 input) { }
 }

@@ -1,384 +1,317 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-/// <summary>
-/// Generates Mirror Maze boards with guaranteed solvable paths.
-/// Separated from puzzle logic for testability and reuse.
-/// </summary>
+/// <summary>Builds spaced, seedable optical circuits and evaluates one board snapshot.</summary>
 public static class MirrorMazeGenerator
 {
-    public const int FLOOR = 0;
-    public const int EMITTER = 1;
-    public const int RECEIVER = 2;
-    public const int MIRROR = 3;
-    public const int PRISM = 4;
-    public const int ACTIVATOR = 5;
-    public const int FILTER = 6;
-    public const int ENERGY_NODE = 7;
-
-    public const int SLASH = 0;
-    public const int BACKSLASH = 1;
+    public const int FLOOR=0, EMITTER=1, RECEIVER=2, MIRROR=3, PRISM=4, SWITCH=5,
+        CHARGE=6, SHUTTER=7, RELAY=8;
+    public const int SLASH=0, BACKSLASH=1;
+    public enum Band { Cyan, Gold, Violet, Mint, Rose }
+    public static readonly Vector2Int[] Directions={Vector2Int.right,Vector2Int.down,Vector2Int.left,Vector2Int.up};
+    public struct Emitter
+    {
+        public Vector2Int heading;
+        public Band band;
+        public Vector2Int[] needs;
+    }
 
     public struct BoardPlan
     {
         public int boardSize;
-        public Vector2Int emitterPos;
-        public Vector2Int emitDir;
-        public Vector2Int receiverPos;
-        public Dictionary<Vector2Int, int> plan; // pos -> type (MIRROR, PRISM, ACTIVATOR, FILTER, ENERGY_NODE)
-        public List<List<Vector2Int>> groups; // linked mirror/prism groups
-        public int[] scrambledStates; // initial rotation state per group
-        public int[] solutionStates; // solved rotation state per group
+        public Vector2Int emitterPos,emitDir,receiverPos;
+        public Dictionary<Vector2Int,int> plan;
+        public Dictionary<Vector2Int,Band> spectra;
+        public Dictionary<Vector2Int,Emitter> emitters;
+        public Dictionary<Vector2Int,Vector2Int> shutters;
+        public Dictionary<Vector2Int,int> offsets;
+        public List<List<Vector2Int>> groups;
+        public int[] scrambledStates,solutionStates;
+        public int relayInputs;
+        public bool cascade;
     }
 
-    // Direction vectors: Up, Right, Down, Left
-    private static readonly Vector2Int[] DIRS = {
-        new Vector2Int(0, -1),
-        new Vector2Int(1, 0),
-        new Vector2Int(0, 1),
-        new Vector2Int(-1, 0)
-    };
-
-    /// <summary>
-    /// Generates a complete board plan with guaranteed 1-4 solutions, then scrambles to unsolved state.
-    /// </summary>
-    public static BoardPlan Generate(int gridSize, int difficulty, System.Random rng)
+    public static BoardPlan Generate(int gridSize,int difficulty,System.Random rng)
     {
-        int boardSize = Mathf.Max(7, gridSize);
-
-        // Element counts by difficulty
-        int numMirrors = 6 + Mathf.Clamp(difficulty, 0, 2);
-        int numPrisms = (difficulty >= 2) ? 2 : 1;
-        int numActivators = (difficulty >= 1) ? 2 : 1;
-        int numLockedPairs = Mathf.Clamp(difficulty, 0, 2);
-
-        var plan = new Dictionary<Vector2Int, int>();
-        var groups = new List<List<Vector2Int>>();
-        int[] scrambledStates = null;
-        int[] solutionStates = null;
-        Vector2Int emitterPos = default, receiverPos = default;
-        Vector2Int emitDir = Vector2Int.right;
-
-        bool success = false;
-        int maxAttempts = 500;
-
-        while (!success && maxAttempts-- > 0)
+        int tier=Mathf.Clamp(difficulty,1,4);
+        int minimum=2*tier+2;
+        for(int tries=0;tries<64;tries++)
         {
-            plan.Clear();
-            var occupied = new HashSet<Vector2Int>();
-            int[,] tempTypes = new int[boardSize, boardSize];
-
-            // 1. Place emitter (left edge)
-            int ery = rng.Next(2, boardSize - 2);
-            emitterPos = new Vector2Int(0, ery);
-            emitDir = new Vector2Int(1, 0);
-            occupied.Add(emitterPos);
-            tempTypes[ery, 0] = EMITTER;
-
-            // 2. Place receiver (right edge)
-            int rry = rng.Next(2, boardSize - 2);
-            receiverPos = new Vector2Int(boardSize - 1, rry);
-            occupied.Add(receiverPos);
-            tempTypes[rry, boardSize - 1] = RECEIVER;
-
-            // 3. Place prisms
-            int placedPrisms = 0, prismGuard = 0;
-            while (placedPrisms < numPrisms && prismGuard++ < 100)
-            {
-                int px = rng.Next(2, boardSize - 3);
-                int py = rng.Next(1, boardSize - 2);
-                var pos = new Vector2Int(px, py);
-                if (!occupied.Contains(pos))
-                {
-                    plan[pos] = PRISM;
-                    occupied.Add(pos);
-                    tempTypes[py, px] = PRISM;
-                    placedPrisms++;
-                }
-            }
-
-            // 4. Place filter (color converter)
-            int filterGuard = 0;
-            while (filterGuard++ < 100)
-            {
-                int fx = rng.Next(1, boardSize - 3);
-                int fy = rng.Next(1, boardSize - 2);
-                var pos = new Vector2Int(fx, fy);
-                if (!occupied.Contains(pos))
-                {
-                    plan[pos] = FILTER;
-                    occupied.Add(pos);
-                    tempTypes[fy, fx] = FILTER;
-                    break;
-                }
-            }
-
-            // 5. Place activators (endpoints that must be lit)
-            int placedActivators = 0, actGuard = 0;
-            while (placedActivators < numActivators && actGuard++ < 100)
-            {
-                int ax = rng.Next(1, boardSize - 2);
-                int ay = rng.Next(1, boardSize - 2);
-                var pos = new Vector2Int(ax, ay);
-                if (!occupied.Contains(pos))
-                {
-                    plan[pos] = ACTIVATOR;
-                    occupied.Add(pos);
-                    tempTypes[ay, ax] = ACTIVATOR;
-                    placedActivators++;
-                }
-            }
-
-            // 6. Place energy nodes (bonus time)
-            int numNodes = (difficulty > 1) ? 2 : 1;
-            int placedNodes = 0, nodeGuard = 0;
-            while (placedNodes < numNodes && nodeGuard++ < 100)
-            {
-                int nx = rng.Next(1, boardSize - 2);
-                int ny = rng.Next(1, boardSize - 2);
-                var pos = new Vector2Int(nx, ny);
-                if (!occupied.Contains(pos))
-                {
-                    plan[pos] = ENERGY_NODE;
-                    occupied.Add(pos);
-                    tempTypes[ny, nx] = ENERGY_NODE;
-                    placedNodes++;
-                }
-            }
-
-            // 7. Place mirrors
-            int placedMirrors = 0, mirrorGuard = 0;
-            while (placedMirrors < numMirrors && mirrorGuard++ < 200)
-            {
-                int mx = rng.Next(1, boardSize - 2);
-                int my = rng.Next(1, boardSize - 2);
-                var pos = new Vector2Int(mx, my);
-                if (!occupied.Contains(pos))
-                {
-                    plan[pos] = MIRROR;
-                    occupied.Add(pos);
-                    tempTypes[my, mx] = MIRROR;
-                    placedMirrors++;
-                }
-            }
-
-            if (placedMirrors < numMirrors || placedPrisms < numPrisms || placedActivators < numActivators)
-                continue;
-
-            // 8. Build interactable lists for solver
-            var tempInteractables = new List<Vector2Int>();
-            var tempEndpoints = new List<Vector2Int> { receiverPos };
-
-            foreach (var kv in plan)
-            {
-                if (kv.Value == MIRROR || kv.Value == PRISM)
-                    tempInteractables.Add(kv.Key);
-                else if (kv.Value == ACTIVATOR)
-                    tempEndpoints.Add(kv.Key);
-            }
-
-            // 9. Shuffle and create linked groups
-            Shuffle(tempInteractables, rng);
-            var tempGroups = new List<List<Vector2Int>>();
-            int pairsCreated = 0;
-            while (pairsCreated < numLockedPairs && tempInteractables.Count >= 2)
-            {
-                var g = new List<Vector2Int> { tempInteractables[^1], tempInteractables[^2] };
-                tempInteractables.RemoveRange(tempInteractables.Count - 2, 2);
-                tempGroups.Add(g);
-                pairsCreated++;
-            }
-            while (tempInteractables.Count > 0)
-            {
-                tempGroups.Add(new List<Vector2Int> { tempInteractables[^1] });
-                tempInteractables.RemoveAt(tempInteractables.Count - 1);
-            }
-
-            // 10. Find all solutions via exhaustive search
-            var solutions = new List<int[]>();
-            var currentStates = new int[tempGroups.Count];
-            int[,] tempOrient = new int[boardSize, boardSize];
-            int solutionCount = 0;
-
-            SearchCombinations(0, tempGroups, currentStates, ref solutionCount, solutions, tempOrient, tempEndpoints, receiverPos, tempTypes);
-
-            if (solutionCount > 0 && solutionCount <= 4)
-            {
-                // Pick a random solution
-                solutionStates = solutions[rng.Next(solutions.Count)];
-
-                // Scramble to unsolved state (>=3 clicks different)
-                scrambledStates = new int[tempGroups.Count];
-                bool isScrambledSolved = true;
-                int safety = 0;
-                while (isScrambledSolved && safety++ < 100)
-                {
-                    int diffClicks = 0;
-                    for (int i = 0; i < tempGroups.Count; i++)
-                    {
-                        int maxS = (tempGroups[i][0].y < boardSize && tempGroups[i][0].x < boardSize && tempTypes[tempGroups[i][0].y, tempGroups[i][0].x] == MIRROR) ? 2 : 4;
-                        scrambledStates[i] = rng.Next(0, maxS);
-                        if (scrambledStates[i] != solutionStates[i]) diffClicks++;
-                    }
-
-                    if (diffClicks >= 3)
-                    {
-                        for (int i = 0; i < tempGroups.Count; i++)
-                            foreach (var tile in tempGroups[i])
-                                tempOrient[tile.y, tile.x] = scrambledStates[i];
-
-                        if (!TraceBeamStatic(tempOrient, tempEndpoints, receiverPos, tempTypes))
-                            isScrambledSolved = false;
-                    }
-                }
-
-                if (!isScrambledSolved)
-                {
-                    success = true;
-                    groups = tempGroups;
-                }
-            }
+            var b=Build(gridSize,tier,rng,tries>=48);
+            if(BothLocked(b,Trace(b,Orientations(b,b.solutionStates))) &&
+                !CanWinWithin(b,minimum-1))return b;
         }
+        // Use a verified same-tier board instead of downgrading its goal.
+        var fallback=Build(gridSize,tier,new System.Random(1331),true);
+        if(!BothLocked(fallback,Trace(fallback,Orientations(fallback,fallback.solutionStates))) ||
+            CanWinWithin(fallback,minimum-1))
+            throw new InvalidOperationException("Mirror Maze could not build a circuit at the required depth.");
+        return fallback;
+    }
 
-        if (!success)
+    private static BoardPlan Build(int gridSize,int difficulty,System.Random rng,bool safety=false)
+    {
+        int inputs=safety||difficulty>=3?3:difficulty==2?rng.Next(2,4):rng.Next(1,4);
+        bool gate=safety||difficulty>=2||rng.Next(4)!=0;
+        bool cascade=difficulty>=3||inputs>=2&&(safety||rng.Next(difficulty==2?2:4)==0);
+        bool triple=difficulty>=4;
+        if(cascade)gate=true;
+        int n=Mathf.Max(triple?15:cascade?13:11,Mathf.Clamp(gridSize,11,15));
+        int cx=rng.Next(2,4), cy=inputs==3?5:rng.Next(5,7);
+        int top=inputs==3?2:rng.Next(gate?2:1,Mathf.Min(4,cy-1));
+        int stageRow=rng.Next(7,9), lower=stageRow+2;
+        int spin=rng.Next(4);bool flip=rng.Next(2)==0;
+        Vector2Int At(int x,int y)
         {
-            // Fallback: minimal valid board
-            boardSize = 7;
-            emitterPos = new Vector2Int(0, 3);
-            emitDir = Vector2Int.right;
-            receiverPos = new Vector2Int(6, 3);
-            plan[new Vector2Int(3, 3)] = MIRROR;
-            groups = new List<List<Vector2Int>> { new List<Vector2Int> { new Vector2Int(3, 3) } };
-            scrambledStates = new int[] { 0 };
-            solutionStates = new int[] { 1 };
+            if(flip)y=n-1-y;
+            for(int i=0;i<spin;i++)(x,y)=(n-1-y,x);
+            return new Vector2Int(x,y);
         }
-
-        return new BoardPlan
-        {
-            boardSize = boardSize,
-            emitterPos = emitterPos,
-            emitDir = emitDir,
-            receiverPos = receiverPos,
-            plan = plan,
-            groups = groups,
-            scrambledStates = scrambledStates,
-            solutionStates = solutionStates
+        var east=At(1,0)-At(0,0);
+        var north=At(0,0)-At(0,1);
+        var south=-north;
+        var b=new BoardPlan {
+            boardSize=n,emitterPos=At(0,cy),emitDir=east,relayInputs=inputs,cascade=cascade,
+            plan=new(),spectra=new(),emitters=new(),shutters=new(),offsets=new(),groups=new()
         };
+        var want=new List<int>();
+        var open=new List<int>();
+        void Device(Vector2Int p,int role,Band band)
+        {
+            b.plan.Add(p,role);
+            b.spectra[p]=band;
+        }
+        void Send(Vector2Int p,Vector2Int d,Band band,Vector2Int[] needs=null)
+        {
+            Device(p,needs==null?EMITTER:RELAY,band);
+            b.emitters.Add(p,new Emitter{heading=d,band=band,needs=needs??Array.Empty<Vector2Int>()});
+        }
+        int Control(Vector2Int p,int role,int state)
+        {
+            b.groups.Add(new List<Vector2Int>{p});want.Add(state);
+            open.Add(role==MIRROR?1-state:(state-(safety?3:rng.Next(Mathf.Min(difficulty,3),4))+4)%4);
+            return b.groups.Count-1;
+        }
+        int Mirror(Vector2Int p,Vector2Int incoming,Vector2Int outgoing,int link=-1)
+        {
+            Device(p,MIRROR,Band.Cyan);
+            int state=Reflect(incoming,SLASH)==outgoing?SLASH:BACKSLASH;
+            if(link<0)return Control(p,MIRROR,state);
+            b.groups[link].Add(p);
+            b.offsets[p]=state^want[link];
+            return link;
+        }
+        void Prism(Vector2Int p,Vector2Int d,Band input)
+        {
+            Device(p,PRISM,input);Control(p,PRISM,Array.IndexOf(Directions,d));
+        }
+        Band Side(Vector2Int inDir,Vector2Int outDir)=>TurnRight(inDir)==outDir?Band.Gold:Band.Violet;
+
+        Send(b.emitterPos,east,Band.Cyan);
+        Prism(At(cx,cy),east,Band.Cyan);
+        int pair=Mirror(At(cx,top),north,east);
+        bool linkBranches=rng.Next(2)==0;
+        Mirror(At(cx,lower),south,east,linkBranches?pair:-1);
+        var topBand=Side(east,north);
+        var lowerBand=Side(east,south);
+        var bottomPad=At(rng.Next(7,cascade?9:10),lower);
+        var charge=new List<Vector2Int>();
+        if(inputs==3)
+        {
+            int px=gate?6:rng.Next(6,8);
+            Prism(At(px,top),east,topBand);
+            var topPad=At(px,0);var middlePad=At(px,4);
+            Device(topPad,CHARGE,Side(east,north));Device(middlePad,CHARGE,Side(east,south));
+            charge.Add(topPad);charge.Add(middlePad);
+        }
+        else
+        {
+            var topPad=At(rng.Next(7,9),top);
+            Device(topPad,CHARGE,topBand);
+            // In one-pad layouts the seeded relay uses one branch, not both.
+            // The other charge pad remains a live route but is not wired to R1.
+            if(inputs==2||rng.Next(2)==0)charge.Add(topPad);
+        }
+        Device(bottomPad,CHARGE,lowerBand);
+        if(charge.Count<inputs)charge.Add(bottomPad);
+        Send(At(rng.Next(4,6),stageRow),east,Band.Mint,charge.ToArray());
+        if(gate)
+        {
+            // Independent optical key path. Neither the primary nor the powered
+            // relay can open this shutter with its own wavelength.
+            Send(At(10,rng.Next(5,7)),north,Band.Rose);
+            Mirror(At(10,0),north,-east);
+            var key=At(8,0);Device(key,SWITCH,Band.Rose);
+            var shutter=At(7,stageRow);Device(shutter,SHUTTER,Band.Mint);b.shutters.Add(shutter,key);
+        }
+        Mirror(At(9,stageRow),east,north,linkBranches?-1:pair);
+        var finish=At(9,4);
+        if(cascade)
+        {
+            Device(finish,CHARGE,Band.Mint);
+            Send(At(12,12),north,Band.Mint,new[]{finish});
+            Mirror(At(12,10),north,-east);
+            finish=At(10,10);
+        }
+        if(triple)
+        {
+            Device(finish,CHARGE,Band.Mint);
+            Send(At(14,3),south,Band.Mint,new[]{finish});
+            Mirror(At(14,7),south,-east);
+            finish=At(12,7);
+        }
+        Device(finish,RECEIVER,Band.Mint);b.receiverPos=finish;
+        b.solutionStates=want.ToArray();b.scrambledStates=open.ToArray();
+        return b;
     }
 
-    // ----- Internal solver (static, no Unity deps) -----
-
-    private static void SearchCombinations(int groupIdx, List<List<Vector2Int>> groups, int[] currentStates,
-        ref int solutionCount, List<int[]> solutions, int[,] tempOrient,
-        List<Vector2Int> endpoints, Vector2Int receiverPos, int[,] tempTypes)
+    public struct Span
     {
-        if (groupIdx >= groups.Count)
+        public Vector2Int from,to;
+        public Band band;
+        public int start,end;
+        // Earlier spans which must reach their endpoints before this span can start.
+        // Empty for primary emitters. Used only by the live beam presentation.
+        public int[] parents;
+    }
+    public sealed class TraceResult
+    {
+        public readonly List<Span> spans=new();
+        public readonly Dictionary<Vector2Int,int> hits=new(),rejected=new(),optics=new(),
+            blockedPrisms=new(),powered=new(),opened=new(),blockedShutters=new();
+        public readonly Dictionary<Vector2Int,int> hitCause=new(), rejectedCause=new(),
+            opticCause=new(), blockedPrismCause=new(), blockedShutterCause=new();
+        public int duration;
+    }
+
+    public static TraceResult Trace(BoardPlan board,int[,] orientation)
+    {
+        var result=new TraceResult();
+        var queue=new SortedDictionary<int,List<(Vector2Int at,Vector2Int direction,Band band,int span)>>();
+        var held=new Dictionary<Vector2Int,List<(Vector2Int direction,Band band,int span)>>();
+        var seen=new HashSet<(Vector2Int,Vector2Int,Band)>();
+        void Launch(Vector2Int at,Vector2Int direction,Band band,int time,params int[] parents)
         {
-            if (TraceBeamStatic(tempOrient, endpoints, receiverPos, tempTypes))
+            if(!seen.Add((at,direction,band)))return;
+            var end=at;
+            int distance=0,role=FLOOR;
+            while(true)
             {
-                solutionCount++;
-                solutions.Add((int[])currentStates.Clone());
+                var next=end+direction;
+                if(next.x<0||next.y<0||next.x>=board.boardSize||next.y>=board.boardSize)break;
+                end=next;distance++;
+                if(board.plan.TryGetValue(end,out role)&&role!=FLOOR)break;
             }
-            return;
+            if(distance==0)return;
+            int arrives=time+distance;
+            result.duration=Mathf.Max(result.duration,arrives);
+            int i=result.spans.Count;
+            result.spans.Add(new Span{from=at,to=end,band=band,start=time,end=arrives,parents=parents});
+            if(role==FLOOR)return;
+            if(!queue.TryGetValue(arrives,out var arrivals))queue.Add(arrives,arrivals=new());
+            arrivals.Add((end,direction,band,i));
         }
-
-        int maxStates = (tempTypes[groups[groupIdx][0].y, groups[groupIdx][0].x] == MIRROR) ? 2 : 4;
-        for (int s = 0; s < maxStates; s++)
+        void Activate(Vector2Int p,Emitter source,int tick)
         {
-            currentStates[groupIdx] = s;
-            foreach (var tile in groups[groupIdx])
-                tempOrient[tile.y, tile.x] = s;
-            SearchCombinations(groupIdx + 1, groups, currentStates, ref solutionCount, solutions, tempOrient, endpoints, receiverPos, tempTypes);
-            if (solutionCount > 10) return;
+            result.powered.Add(p,tick);
+            var parents=new int[source.needs.Length];
+            for(int i=0;i<parents.Length;i++)parents[i]=result.hitCause[source.needs[i]];
+            Launch(p,source.heading,source.band,tick,parents);
         }
-    }
-
-    private static bool TraceBeamStatic(int[,] orient, List<Vector2Int> endpoints, Vector2Int receiverPos, int[,] types)
-    {
-        var triggered = new HashSet<Vector2Int>();
-        var heads = new List<BeamHead> { new BeamHead(new Vector2Int(-1, 0), Vector2Int.right, Color.white) }; // will be replaced with actual emitter
-        var visited = new HashSet<(Vector2Int, Vector2Int, Color)>();
-
-        // Fix: emitter position is passed via the types array (EMITTER at edge)
-        Vector2Int emitterPos = new Vector2Int(-1, -1);
-        Vector2Int emitDir = Vector2Int.right;
-        int boardSize = types.GetLength(0);
-        for (int y = 0; y < boardSize; y++)
+        foreach(var pair in board.emitters)
+            if(pair.Value.needs.Length==0)Activate(pair.Key,pair.Value,0);
+        while(queue.Count>0)
         {
-            if (types[y, 0] == EMITTER) { emitterPos = new Vector2Int(0, y); break; }
-        }
-        heads = new List<BeamHead> { new BeamHead(emitterPos, emitDir, Color.white) };
-
-        int limit = boardSize * boardSize * 4;
-        while (heads.Count > 0 && limit-- > 0)
-        {
-            var nextHeads = new List<BeamHead>();
-            foreach (var h in heads)
+            using var q=queue.GetEnumerator();q.MoveNext();
+            var (tick,arrivals)=q.Current;queue.Remove(tick);
+            foreach(var (at,d,band,span) in arrivals)
             {
-                var nextPos = h.pos + h.dir;
-                if (nextPos.x < 0 || nextPos.y < 0 || nextPos.x >= boardSize || nextPos.y >= boardSize) continue;
-                if (visited.Contains((nextPos, h.dir, h.color))) continue;
-                visited.Add((nextPos, h.dir, h.color));
-
-                int type = types[nextPos.y, nextPos.x];
-                if (type == MIRROR)
-                    nextHeads.Add(new BeamHead(nextPos, Reflect(h.dir, orient[nextPos.y, nextPos.x]), h.color));
-                else if (type == PRISM)
+                int role=board.plan[at];
+                if(role==MIRROR)
                 {
-                    int prOrient = orient[nextPos.y, nextPos.x] % 4;
-                    var backDir = GetPrismBackDir(prOrient);
-                    foreach (var d in DIRS)
-                        if (d != backDir) nextHeads.Add(new BeamHead(nextPos, d, h.color));
+                    if(result.optics.TryAdd(at,tick))result.opticCause.Add(at,span);
+                    Launch(at,Reflect(d,orientation[at.y,at.x]),band,tick,span);
                 }
-                else if (type == FILTER)
-                    nextHeads.Add(new BeamHead(nextPos, h.dir, Color.cyan)); // Receiver color
-                else if (type == ACTIVATOR || type == ENERGY_NODE)
+                else if(role==PRISM)
                 {
-                    triggered.Add(nextPos);
-                    nextHeads.Add(new BeamHead(nextPos, h.dir, h.color));
+                    if(band!=board.spectra[at]||d!=Directions[orientation[at.y,at.x]])
+                    {
+                        if(result.blockedPrisms.TryAdd(at,tick))result.blockedPrismCause.Add(at,span);
+                        continue;
+                    }
+                    if(result.optics.TryAdd(at,tick))result.opticCause.Add(at,span);
+                    var right=TurnRight(d);
+                    Launch(at,right,Band.Gold,tick,span);Launch(at,-right,Band.Violet,tick,span);
                 }
-                else if (type == RECEIVER)
+                else if(role==SHUTTER)
                 {
-                    if (h.color == Color.cyan) triggered.Add(nextPos);
+                    if(result.opened.ContainsKey(at))Launch(at,d,band,tick,span,result.hitCause[board.shutters[at]]);
+                    else
+                    {
+                        if(result.blockedShutters.TryAdd(at,tick))result.blockedShutterCause.Add(at,span);
+                        if(!held.TryGetValue(at,out var rays))held.Add(at,rays=new());
+                        rays.Add((d,band,span));
+                    }
                 }
-                else
-                    nextHeads.Add(new BeamHead(nextPos, h.dir, h.color));
+                else if(role==RECEIVER||role==CHARGE||role==SWITCH)
+                {
+                    if(band!=board.spectra[at])
+                    {
+                        if(result.rejected.TryAdd(at,tick))result.rejectedCause.Add(at,span);
+                        continue;
+                    }
+                    if(!result.hits.TryAdd(at,tick))continue;
+                    result.hitCause.Add(at,span);
+                    if(role==SWITCH)
+                        foreach(var gate in board.shutters)
+                        {
+                            if(gate.Value!=at||!result.opened.TryAdd(gate.Key,tick))continue;
+                            if(held.TryGetValue(gate.Key,out var waiting))
+                                foreach(var ray in waiting)Launch(gate.Key,ray.direction,ray.band,tick,ray.span,span);
+                        }
+                    if(role==CHARGE)
+                        foreach(var emitter in board.emitters)
+                        {
+                            if(result.powered.ContainsKey(emitter.Key))continue;
+                            bool ready=true;
+                            foreach(var need in emitter.Value.needs)
+                                if(!result.hits.ContainsKey(need)){ready=false;break;}
+                            if(ready)Activate(emitter.Key,emitter.Value,tick);
+                        }
+                }
             }
-            heads = nextHeads;
         }
-
-        foreach (var req in endpoints)
-            if (!triggered.Contains(req)) return false;
-        return true;
+        return result;
     }
 
-    private struct BeamHead
+    private static Vector2Int TurnRight(Vector2Int d)=>new(-d.y,d.x);
+    public static Vector2Int Reflect(Vector2Int d,int o)=>o==SLASH?new Vector2Int(-d.y,-d.x):new Vector2Int(d.y,d.x);
+    public static int GroupStates(BoardPlan b,int group)=>b.plan[b.groups[group][0]]==MIRROR?2:4;
+    public static int AtState(BoardPlan b,Vector2Int p,int s)=>b.offsets.TryGetValue(p,out int offset)?s^offset:s;
+    public static int[,] Orientations(BoardPlan b,int[] states)
     {
-        public Vector2Int pos, dir;
-        public Color color;
-        public BeamHead(Vector2Int p, Vector2Int d, Color c) { pos = p; dir = d; color = c; }
+        var grid=new int[b.boardSize,b.boardSize];
+        for(int i=0;i<states.Length;i++)
+            foreach(var p in b.groups[i])grid[p.y,p.x]=AtState(b,p,states[i]);
+        return grid;
     }
-
-    private static Vector2Int Reflect(Vector2Int d, int o)
-        => o == 1 ? new Vector2Int(d.y, d.x) : new Vector2Int(-d.y, -d.x);
-
-    private static Vector2Int GetPrismBackDir(int orient)
+    public static bool BothLocked(BoardPlan b,TraceResult result)=>result.hits.ContainsKey(b.receiverPos);
+    public static bool CanWinFromOpeningInOneTurn(BoardPlan b)=>CanWinWithin(b,1);
+    public static bool CanWinWithin(BoardPlan b,int max)
     {
-        switch (orient % 4)
+        var states=(int[])b.scrambledStates.Clone();
+        bool Search(int i,int left)
         {
-            case 0: return new Vector2Int(0, 1);
-            case 1: return new Vector2Int(-1, 0);
-            case 2: return new Vector2Int(0, -1);
-            default: return new Vector2Int(1, 0);
+            if(i==states.Length)return BothLocked(b,Trace(b,Orientations(b,states)));
+            int size=GroupStates(b,i),opening=b.scrambledStates[i];
+            for(int cost=0;cost<=left&&cost<size;cost++)
+            {
+                states[i]=(opening+cost)%size;
+                if(Search(i+1,left-cost))return true;
+            }
+            return false;
         }
-    }
-
-    private static void Shuffle<T>(IList<T> list, System.Random rng)
-    {
-        for (int i = list.Count - 1; i > 0; i--)
-        {
-            int j = rng.Next(i + 1);
-            (list[i], list[j]) = (list[j], list[i]);
-        }
+        return Search(0,max);
     }
 }

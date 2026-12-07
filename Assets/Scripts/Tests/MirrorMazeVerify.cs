@@ -4,16 +4,18 @@ using System.Collections.Generic;
 
 public class MirrorMazeVerify : MonoBehaviour
 {
+    private bool runExplicitly;
+
     public static void Run()
     {
         GameObject go = new GameObject("MirrorMazeVerify");
-        go.AddComponent<MirrorMazeVerify>();
+        go.AddComponent<MirrorMazeVerify>().runExplicitly = true;
         DontDestroyOnLoad(go);
     }
 
     private void Start()
     {
-        StartCoroutine(TestSequence());
+        if (runExplicitly) StartCoroutine(TestSequence());
     }
 
     private IEnumerator TestSequence()

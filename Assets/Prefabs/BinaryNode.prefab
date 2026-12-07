@@ -12,7 +12,7 @@ GameObject:
   - component: {fileID: 3823455088348262792}
   - component: {fileID: 5682089332524730721}
   - component: {fileID: 6902603351366494061}
-  - component: {fileID: 3993988410065768321}
+  - component: {fileID: 8418412185617757897}
   m_Layer: 0
   m_Name: BinaryNode
   m_TagString: Untagged
@@ -122,7 +122,7 @@ MonoBehaviour:
   m_OnClick:
     m_PersistentCalls:
       m_Calls: []
---- !u!114 &3993988410065768321
+--- !u!114 &8418412185617757897
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -131,11 +131,9 @@ MonoBehaviour:
   m_GameObject: {fileID: 3025910903057322734}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 0}
+  m_Script: {fileID: 11500000, guid: 878fb71d1c222b6449e24219fb55e184, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::BinaryNode
-  Value: 0
-  IsOn: 0
 --- !u!1 &5401176472466093790
 GameObject:
   m_ObjectHideFlags: 0
@@ -251,7 +249,7 @@ MonoBehaviour:
   m_linkedTextComponent: {fileID: 0}
   parentLinkedComponent: {fileID: 0}
   m_enableKerning: 0
-  m_ActiveFontFeatures: 6e72656b
+  m_ActiveFontFeatures: 6e72656bu
   m_enableExtraPadding: 0
   checkPaddingRequired: 0
   m_isRichText: 1

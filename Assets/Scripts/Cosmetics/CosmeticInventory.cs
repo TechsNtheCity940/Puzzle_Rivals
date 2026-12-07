@@ -99,6 +99,7 @@ public static class CosmeticInventory
     // success and persists the profile.
     public static bool TryPurchase(CosmeticCategory c, CosmeticItem item, out string message)
     {
+        if (RivalCloudAccount.SignedIn) { message = RivalCloudAccount.StoreUnavailable; return false; }
         message = "";
         var p = Profile();
         if (p == null || item == null) { message = "No profile."; return false; }
@@ -126,6 +127,7 @@ public static class CosmeticInventory
     // Equips an owned item (no-op if not owned). Returns true if equipped.
     public static bool TryEquip(CosmeticCategory c, CosmeticItem item)
     {
+        if (RivalCloudAccount.SignedIn) return false;
         var p = Profile();
         if (p == null || item == null) return false;
         if (!IsOwned(c, item)) return false;

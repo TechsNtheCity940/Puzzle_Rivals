@@ -1,0 +1,67 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a6befbc8c7f28c4428237378cb2e2710, type: 3}
+  m_Name: PuzzleAssetLibrary
+  m_EditorClassIdentifier: Assembly-CSharp::PuzzleAssetLibrary
+  comboTiles:
+  - {fileID: 21300000, guid: 8fd18fbcbf0b4a84896a774048597756, type: 3}
+  - {fileID: 21300000, guid: 2f2c3750c94029841ba8d64064d392f9, type: 3}
+  - {fileID: 21300000, guid: 0ab173bdbe1a4e34690369008f2c81b1, type: 3}
+  - {fileID: 21300000, guid: ffc776f5f1d1af142a394552aba82655, type: 3}
+  - {fileID: 21300000, guid: 9c7e140869872d144a3783ea33ea26c2, type: 3}
+  comboTileIdle: {fileID: 7400000, guid: af52535bea1e6c24eb8413768634ac18, type: 2}
+  comboBurst: {fileID: 7400000, guid: 92f31901b884f7644ada664298411e60, type: 2}
+  ruleShapes:
+  - {fileID: 21300000, guid: f0a61ffd304966e48b7c517ab031ae3f, type: 3}
+  - {fileID: 21300000, guid: 6ceedafefbdf91242b4fe97661ba491c, type: 3}
+  - {fileID: 21300000, guid: 94ee804ff9ce88a43a9a272381c1e5ef, type: 3}
+  - {fileID: 21300000, guid: 2e465bdcd085b5e4e81944ccad078fd7, type: 3}
+  ruleColors:
+  - {r: 1, g: 0, b: 0, a: 1}
+  - {r: 0, g: 0, b: 1, a: 1}
+  - {r: 0, g: 1, b: 0, a: 1}
+  - {r: 1, g: 0.92156863, b: 0.015686275, a: 1}
+  - {r: 1, g: 0, b: 1, a: 1}
+  - {r: 0, g: 1, b: 1, a: 1}
+  ruleTileIdle: {fileID: 7400000, guid: 7324a468ce223b74a99e549d467611cc, type: 2}
+  nodeSprite: {fileID: 0}
+  pathSprite: {fileID: 0}
+  mazeWall: {fileID: 201457298177157061, guid: b8630bf3ff2df5244be8f6fc7961406e, type: 3}
+  mazePath: {fileID: -1126397935986601460, guid: b8630bf3ff2df5244be8f6fc7961406e, type: 3}
+  mazePathIdle: {fileID: 7400000, guid: cc6df5b87f74e9440856995327fd4841, type: 2}
+  checkpointSprite: {fileID: 21300000, guid: 31218cfa1782f4244b2270e82e0869d5, type: 3}
+  exitSprite: {fileID: 21300000, guid: 64f80e7e9608a0142b1d330c55ed6c21, type: 3}
+  wireStraight: {fileID: -1896716901330574880, guid: 21d5e06966fccdf4f9f5c4eb9134a456, type: 3}
+  wireCorner: {fileID: -1896716901330574880, guid: 21d5e06966fccdf4f9f5c4eb9134a456, type: 3}
+  gateAND: {fileID: 21300000, guid: aa0260758e4147341933813d88ad2a2b, type: 3}
+  gateOR: {fileID: 21300000, guid: 2f5f515e719d17e4ca895d9e0891ee7f, type: 3}
+  coreSprite: {fileID: 21300000, guid: 4aef863d52cf0024caf2a7c5a283d991, type: 3}
+  resonanceNode: {fileID: 21300000, guid: c8d1358e46c8b1a43a5e163ffb9defc9, type: 3}
+  mirrorSprite: {fileID: -9113655593681766509, guid: 64d667fcc37cb74478480923255072d9, type: 3}
+  sourceSprite: {fileID: -9113655593681766509, guid: 64d667fcc37cb74478480923255072d9, type: 3}
+  targetSprite: {fileID: -9113655593681766509, guid: 64d667fcc37cb74478480923255072d9, type: 3}
+  beamSprite: {fileID: 21300000, guid: bea7cdf165a23b245ab7eb73525b353f, type: 3}
+  pipeStraight: {fileID: 21300000, guid: 5e3911ff803fcf844a2c5ed4543abc56, type: 3}
+  pipeCurve: {fileID: 0}
+  pipePump: {fileID: 21300000, guid: 42706e83e055a204484ec9c24e8ef9d6, type: 3}
+  pipeReservoir: {fileID: 21300000, guid: f44525eb3158cbe4ca89a40ea3bb6957, type: 3}
+  pipeSource: {fileID: 21300000, guid: 21adedd09b95ade40b4172c609ef6a92, type: 3}
+  pipeOutsource: {fileID: 21300000, guid: c17e34d8be12ae8449d31798305c236b, type: 3}
+  gameLogo: {fileID: 21300000, guid: d94abfc910555f14893ca78aee508ba3, type: 3}
+  profileBanners:
+  - {fileID: 21300000, guid: 6aa180790f689664884a9447910898ee, type: 3}
+  profileEmblems:
+  - {fileID: 21300000, guid: 689745031ef399043a4df17915ac69c0, type: 3}
+  profileFrames:
+  - {fileID: 21300000, guid: 0ed6f59a8f7e1a2409006520f217b438, type: 3}
+  avatarImages:
+  - {fileID: 21300000, guid: dcb74a49b9d9a084096ceaf5cbed9757, type: 3}

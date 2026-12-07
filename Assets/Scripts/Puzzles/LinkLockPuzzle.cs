@@ -19,6 +19,7 @@ public class LinkLockPuzzle : BasePuzzle
     public Sprite batterySprite; // neon battery icon for the bonus cell
     public Sprite[] wireSprites; // fallback static sprites: 0 Straight, 1 Corner
     public Sprite[] straightFlowFrames; // animated electrical-flow straight segment
+    public Sprite[] nodeConfirmFrames;
     public Sprite[] cornerFlowFrames;   // animated electrical-flow corner segment
     public float wireFlowFps = 14f;
 
@@ -27,9 +28,10 @@ public class LinkLockPuzzle : BasePuzzle
     private int[,] _pathColor; // -1 empty, else colorID of a path segment at this cell
     private Vector2Int[] _nodeA;
     private Vector2Int[] _nodeB;
-    private List<Vector2Int>[] _paths;
+    private List<Vector2Int>[] _paths, _solution;
     private bool[] _connected;
     private int _numColors;
+    public int RouteCount => _numColors;
     private int _activeColor = -1;
 
     private Vector2Int portalAPos = new Vector2Int(-1, -1);
@@ -48,7 +50,9 @@ public class LinkLockPuzzle : BasePuzzle
         {
             for (int i = gridContainer.childCount - 1; i >= 0; i--)
             {
-                Object.Destroy(gridContainer.GetChild(i).gameObject);
+                var old=gridContainer.GetChild(i).gameObject;
+                old.SetActive(false);
+                Object.Destroy(old);
             }
         }
 
@@ -77,7 +81,7 @@ public class LinkLockPuzzle : BasePuzzle
 
         // Decide how many colour pairs to place.
         int maxByCells = (n * n) / 2;
-        _numColors = Mathf.Clamp(2 + difficulty, 2, Mathf.Min(MaxPaletteColors, maxByCells));
+        _numColors = Mathf.Clamp(2 + difficulty, 2, Mathf.Min(Mathf.Min(MaxPaletteColors,6), maxByCells));
 
         _nodeA = new Vector2Int[_numColors];
         _nodeB = new Vector2Int[_numColors];
@@ -85,30 +89,19 @@ public class LinkLockPuzzle : BasePuzzle
         _connected = new bool[_numColors];
         _activeColor = -1;
 
-        // Pick distinct random cells for the 2 * _numColors node endpoints.
-        List<Vector2Int> cells = new List<Vector2Int>(n * n);
-        for (int yy = 0; yy < n; yy++)
+        // Lay down non-crossing solution routes first, then expose only their
+        // endpoints. Random endpoints alone can isolate a pair or force a crossing.
+        _solution=GenerateRoutes(n);
+        var solutionCells=new HashSet<Vector2Int>();
+        for(int c=0;c<_numColors;c++)
         {
-            for (int xx = 0; xx < n; xx++)
-            {
-                cells.Add(new Vector2Int(xx, yy));
-            }
-        }
-        Shuffle(cells);
-
-        int idx = 0;
-        for (int c = 0; c < _numColors; c++)
-        {
-            Vector2Int a = cells[idx++];
-            Vector2Int b = cells[idx++];
-            _nodeA[c] = a;
-            _nodeB[c] = b;
-            _connected[c] = false;
-            _paths[c] = null;
-            _nodeColor[a.x, a.y] = c;
-            _nodeColor[b.x, b.y] = c;
-            _tiles[a.x, a.y].SetNode(c);
-            _tiles[b.x, b.y].SetNode(c);
+            var route=_solution[c];
+            var a=route[0];var b=route[route.Count-1];
+            foreach(var cell in route)solutionCells.Add(cell);
+            _nodeA[c]=a;_nodeB[c]=b;
+            _nodeColor[a.x,a.y]=_nodeColor[b.x,b.y]=c;
+            _tiles[a.x,a.y].SetNode(c);
+            _tiles[b.x,b.y].SetNode(c);
         }
 
         // Place Warp Sockets (Quantum Bridge Portals) & Battery Cell from remaining empty cells
@@ -122,7 +115,7 @@ public class LinkLockPuzzle : BasePuzzle
         {
             for (int xx = 0; xx < n; xx++)
             {
-                if (_nodeColor[xx, yy] == -1)
+                if (!solutionCells.Contains(new Vector2Int(xx,yy)))
                 {
                     emptyCells.Add(new Vector2Int(xx, yy));
                 }
@@ -144,6 +137,62 @@ public class LinkLockPuzzle : BasePuzzle
         UpdateStatus();
     }
 
+    private static readonly Vector2Int[] RouteDirections={
+        Vector2Int.right,Vector2Int.up,Vector2Int.left,Vector2Int.down
+    };
+
+    private List<Vector2Int>[] GenerateRoutes(int n)
+    {
+        // Keep space for two optional gates and a battery when the board allows.
+        int spare=n*n>=_numColors*2+3?3:0;
+        var routes=new List<Vector2Int>[_numColors];
+        var free=new List<Vector2Int>(n*n);
+        for(int pass=0;pass<32;pass++)
+        {
+            free.Clear();
+            for(int y=0;y<n;y++)for(int x=0;x<n;x++)free.Add(new Vector2Int(x,y));
+            bool packed=true;
+            for(int c=0;c<_numColors;c++)
+            {
+                int budget=free.Count-spare-2*(_numColors-c-1);
+                var route=new List<Vector2Int>();
+                var at=free[rng.Next(free.Count)];
+                free.Remove(at);route.Add(at);
+                int target=Mathf.Min(budget,rng.Next(3,Mathf.Min(8,n+3)));
+                while(route.Count<target)
+                {
+                    var next=new List<Vector2Int>(4);
+                    foreach(var d in RouteDirections)if(free.Contains(at+d))next.Add(at+d);
+                    if(next.Count==0)break;
+                    at=next[rng.Next(next.Count)];
+                    free.Remove(at);route.Add(at);
+                }
+                if(route.Count<2){packed=false;break;}
+                routes[c]=route;
+            }
+            if(packed)return routes;
+        }
+
+        // Bounded fallback: adjacent cells in a serpentine chain are guaranteed.
+        bool transpose=rng.Next(2)==0, flipX=rng.Next(2)==0, flipY=rng.Next(2)==0;
+        free.Clear();
+        for(int y=0;y<n;y++)for(int i=0;i<n;i++)
+        {
+            int x=y%2==0?i:n-1-i;
+            int a=flipX?n-1-x:x,b=flipY?n-1-y:y;
+            free.Add(transpose?new Vector2Int(b,a):new Vector2Int(a,b));
+        }
+        int index=0;
+        for(int c=0;c<_numColors;c++)
+        {
+            int available=free.Count-index-2*(_numColors-c-1)-spare;
+            int length=rng.Next(2,Mathf.Min(n+2,available)+1);
+            routes[c]=free.GetRange(index,length);
+            index+=length;
+        }
+        return routes;
+    }
+
     private LinkLockTile CreateTile(int col, int row, float center)
     {
         GameObject go = Object.Instantiate(tilePrefab, gridContainer);
@@ -162,7 +211,8 @@ public class LinkLockPuzzle : BasePuzzle
 
     private void OnTileClicked(LinkLockTile tile)
     {
-        if (!CanAcceptInput()) return;
+        if (!CanAcceptInput() || tile == null ||
+            _tiles[tile.x,tile.y]!=tile) return;
 
         if (tile.isNode)
         {
@@ -178,6 +228,8 @@ public class LinkLockPuzzle : BasePuzzle
                     CompleteColor(_activeColor);
                     return;
                 }
+                // A tap on the distant endpoint is not an instruction to erase the route.
+                if(cell!=path[0])return;
             }
 
             // Otherwise (re)start this colour's path from the clicked node.
@@ -192,6 +244,8 @@ public class LinkLockPuzzle : BasePuzzle
     private void StartPath(LinkLockTile nodeTile)
     {
         int color = nodeTile.colorID;
+        if (color < 0 || color >= _numColors) return;
+        if(_activeColor>=0 && _activeColor!=color && !_connected[_activeColor])ClearPath(_activeColor);
         ClearPath(color);
         _connected[color] = false;
         _activeColor = color;
@@ -207,7 +261,20 @@ public class LinkLockPuzzle : BasePuzzle
 
         Vector2Int last = path[path.Count - 1];
         Vector2Int cell = new Vector2Int(tile.x, tile.y);
+        int previous=path.Count-2;
+        // Undoing an earlier step also clears the paired teleport edge when needed.
+        if(previous>=0 && cell==path[previous])
+        {
+            RemoveTail(path);
+            if(path.Count>1 && (cell==portalAPos || cell==portalBPos) &&
+                last==(cell==portalAPos?portalBPos:portalAPos))RemoveTail(path);
+            UpdatePathWires(_activeColor);
+            return;
+        }
         if (!IsAdjacent(last, cell)) return;
+
+        var exit=cell==portalAPos?portalBPos:cell==portalBPos?portalAPos:new Vector2Int(-1,-1);
+        if(exit.x>=0 && _pathColor[exit.x,exit.y]!=-1)return;
 
         // Target must be an empty cell (nodes are handled in OnTileClicked).
         if (_nodeColor[cell.x, cell.y] != -1) return;
@@ -237,6 +304,14 @@ public class LinkLockPuzzle : BasePuzzle
         }
 
         UpdatePathWires(_activeColor);
+    }
+
+    private void RemoveTail(List<Vector2Int> path)
+    {
+        Vector2Int tail=path[path.Count-1];
+        path.RemoveAt(path.Count-1);
+        _pathColor[tail.x,tail.y]=-1;
+        _tiles[tail.x,tail.y].Clear();
     }
 
     private void UpdatePathWires(int color)
@@ -327,6 +402,8 @@ public class LinkLockPuzzle : BasePuzzle
         // Pulse the endpoints
         _tiles[_nodeA[color].x, _nodeA[color].y].Pulse(1.4f, 0.3f);
         _tiles[_nodeB[color].x, _nodeB[color].y].Pulse(1.4f, 0.3f);
+        PuzzleBoardArtBurst.Play((RectTransform)_tiles[_nodeA[color].x, _nodeA[color].y].transform, nodeConfirmFrames, new Color(.88f,1f,.92f));
+        PuzzleBoardArtBurst.Play((RectTransform)_tiles[_nodeB[color].x, _nodeB[color].y].transform, nodeConfirmFrames, new Color(.88f,1f,.92f));
 
         // Check if the path contains the batteryPos and claim the reward
         if (batteryPos.x != -1 && !batteryClaimed)
@@ -360,14 +437,6 @@ public class LinkLockPuzzle : BasePuzzle
         _paths[color] = null;
     }
 
-    private void ClearAllUnconnectedPaths()
-    {
-        for (int c = 0; c < _numColors; c++)
-        {
-            if (!_connected[c]) ClearPath(c);
-        }
-    }
-
     private void CheckSolved()
     {
         for (int c = 0; c < _numColors; c++)
@@ -391,126 +460,17 @@ public class LinkLockPuzzle : BasePuzzle
 
     public override void AutoSolveChunk()
     {
-        for (int c = 0; c < _numColors; c++)
+        if(!CanAcceptInput() || _solution==null)return;
+        for(int c=0;c<_numColors;c++)
         {
-            if (_connected[c]) continue;
-            if (TryAutoConnect(c)) break;
+            if(_connected[c])continue;
+            // Exercise the same callbacks as the human path.
+            foreach(var cell in _solution[c])OnTileClicked(_tiles[cell.x,cell.y]);
+            break;
         }
     }
 
-    private bool TryAutoConnect(int color)
-    {
-        ClearPath(color);
-        List<Vector2Int> route = Bfs(color);
-        if (route == null)
-        {
-            // Free up partial / unfinished paths and try once more.
-            ClearAllUnconnectedPaths();
-            route = Bfs(color);
-            if (route == null) return false;
-        }
-
-        foreach (Vector2Int cell in route)
-        {
-            if (_nodeColor[cell.x, cell.y] == color) continue; // skip the two node cells
-            _pathColor[cell.x, cell.y] = color;
-        }
-        _paths[color] = route;
-        UpdatePathWires(color);
-        CompleteColor(color);
-        return true;
-    }
-
-    // Shortest path from nodeA to nodeB over empty cells (goal node allowed).
-    private List<Vector2Int> Bfs(int color)
-    {
-        int n = _tiles.GetLength(0);
-        Vector2Int start = _nodeA[color];
-        Vector2Int goal = _nodeB[color];
-
-        bool[,] visited = new bool[n, n];
-        Vector2Int[,] cameFrom = new Vector2Int[n, n];
-        Queue<Vector2Int> queue = new Queue<Vector2Int>();
-        queue.Enqueue(start);
-        visited[start.x, start.y] = true;
-
-        Vector2Int[] dirs =
-        {
-            new Vector2Int(1, 0), new Vector2Int(-1, 0),
-            new Vector2Int(0, 1), new Vector2Int(0, -1),
-        };
-
-        bool found = false;
-        while (queue.Count > 0)
-        {
-            Vector2Int cur = queue.Dequeue();
-            if (cur == goal)
-            {
-                found = true;
-                break;
-            }
-            foreach (Vector2Int d in dirs)
-            {
-                Vector2Int nb = cur + d;
-                if (nb.x < 0 || nb.x >= n || nb.y < 0 || nb.y >= n) continue;
-                if (visited[nb.x, nb.y]) continue;
-
-                bool isGoal = nb == goal;
-                bool passable = isGoal || (_nodeColor[nb.x, nb.y] == -1 && _pathColor[nb.x, nb.y] == -1);
-                if (!passable) continue;
-
-                // Portal teleportation traversing inside pathfinding
-                if (nb == portalAPos && portalBPos.x != -1)
-                {
-                    if (!visited[portalBPos.x, portalBPos.y])
-                    {
-                        visited[nb.x, nb.y] = true;
-                        cameFrom[nb.x, nb.y] = cur;
-
-                        visited[portalBPos.x, portalBPos.y] = true;
-                        cameFrom[portalBPos.x, portalBPos.y] = nb; // Portal B came from Portal A
-                        queue.Enqueue(portalBPos);
-                    }
-                }
-                else if (nb == portalBPos && portalAPos.x != -1)
-                {
-                    if (!visited[portalAPos.x, portalAPos.y])
-                    {
-                        visited[nb.x, nb.y] = true;
-                        cameFrom[nb.x, nb.y] = cur;
-
-                        visited[portalAPos.x, portalAPos.y] = true;
-                        cameFrom[portalAPos.x, portalAPos.y] = nb; // Portal A came from Portal B
-                        queue.Enqueue(portalAPos);
-                    }
-                }
-                else
-                {
-                    visited[nb.x, nb.y] = true;
-                    cameFrom[nb.x, nb.y] = cur;
-                    queue.Enqueue(nb);
-                }
-            }
-        }
-
-        if (!found) return null;
-
-        List<Vector2Int> path = new List<Vector2Int>();
-        Vector2Int node = goal;
-        path.Add(node);
-        while (node != start)
-        {
-            node = cameFrom[node.x, node.y];
-            path.Add(node);
-        }
-        path.Reverse();
-        return path;
-    }
-
-    private static bool IsAdjacent(Vector2Int a, Vector2Int b)
-    {
-        return Mathf.Abs(a.x - b.x) + Mathf.Abs(a.y - b.y) == 1;
-    }
+    private static bool IsAdjacent(Vector2Int a,Vector2Int b)=>Mathf.Abs(a.x-b.x)+Mathf.Abs(a.y-b.y)==1;
 
     private void Shuffle<T>(IList<T> list)
     {

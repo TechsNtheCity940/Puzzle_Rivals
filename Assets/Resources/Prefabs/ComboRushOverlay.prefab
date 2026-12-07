@@ -98,18 +98,39 @@ MonoBehaviour:
   puzzleTime: 30
   isSolved: 0
   isTimedOut: 0
+  isPlayerControlled: 1
+  isInteractable: 1
+  isInverted: 0
+  freezeTimer: 0
   inputEnabled: 1
+  allowAutomatedInput: 0
   difficulty: 1
+  shakeDuration: 0.2
+  shakeMagnitude: 5
+  flashColor: {r: 1, g: 0, b: 0, a: 1}
+  flashDuration: 0.1
   columns: 6
   rows: 7
   tilePrefab: {fileID: 8030156236380508980, guid: 1301659e96f73784eb8130be57fb483d, type: 3}
   gridContainer: {fileID: 4605249802686514114}
   tileSpacing: 82
-  gemSprite: {fileID: 21300000, guid: b717e36fde4e6fa488ed11af785c6318, type: 3}
   comboTimerSlider: {fileID: 2991469091860302807}
   comboText: {fileID: 2196227142527064710}
   multiplierText: {fileID: 1999298388769116351}
   scoreText: {fileID: 2831165895979257450}
+  matchBurstFrames:
+  - {fileID: 21300000, guid: b184155553b7c194b93048b3069efaa2, type: 3}
+  - {fileID: 21300000, guid: a43803dfc33dd834aa6ac0ee0b70d291, type: 3}
+  - {fileID: 21300000, guid: bdcccb686e143874785bb91f4d8f7af8, type: 3}
+  - {fileID: 21300000, guid: 4976b1ba7a787d94f8e1688f42325b9b, type: 3}
+  - {fileID: 21300000, guid: 72259066603b9f4438db90492ddad6ea, type: 3}
+  - {fileID: 21300000, guid: ddb87feeaf0aeac4d8eeb649aef460c6, type: 3}
+  - {fileID: 21300000, guid: 26c86c4475732364fa0b6e7c7b9a632f, type: 3}
+  - {fileID: 21300000, guid: e00bf5f930eb11647b0ce63da786324d, type: 3}
+  - {fileID: 21300000, guid: 5080623b2b5582845a13209586c72269, type: 3}
+  - {fileID: 21300000, guid: 38b89289e2d3e034e9e263067bf86bbc, type: 3}
+  - {fileID: 21300000, guid: 275f880ad3f0fa34a8ae4fbc86a0dc83, type: 3}
+  - {fileID: 21300000, guid: b2bcae72991e8e347b640807993e3e7e, type: 3}
 --- !u!1 &503397009997834340
 GameObject:
   m_ObjectHideFlags: 0

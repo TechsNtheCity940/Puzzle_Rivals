@@ -54,6 +54,7 @@ public class SeasonPassManager : MonoBehaviour
 
     public void AddXP(int amount)
     {
+        if (RivalCloudAccount.SignedIn) return;
         if (ProfileManager.Instance == null) return;
         
         var profile = ProfileManager.Instance.currentProfile;
@@ -61,6 +62,7 @@ public class SeasonPassManager : MonoBehaviour
         
         CheckLevelUp(profile);
         ProfileManager.Instance.SaveProfile();
+        if (DashboardUI.Instance != null) DashboardUI.Instance.UpdateUserInfo();
     }
 
     private void CheckLevelUp(PlayerProfileData profile)
@@ -111,6 +113,7 @@ public class SeasonPassManager : MonoBehaviour
 
     public void PurchasePremiumPass()
     {
+        if (RivalCloudAccount.SignedIn) { Debug.LogWarning(RivalCloudAccount.StoreUnavailable); return; }
         if (PayPalService.Instance == null)
         {
             Debug.LogError("PayPalService not found!");
@@ -118,11 +121,13 @@ public class SeasonPassManager : MonoBehaviour
         }
 
         PayPalService.Instance.InitiatePayment(config.premiumPassPriceUSD, "Season Pass", (success) => {
+            if (RivalCloudAccount.SignedIn) return;
             if (success)
             {
                 ProfileManager.Instance.currentProfile.isPremiumSeasonPassActive = true;
                 RetroactiveGrant();
                 ProfileManager.Instance.SaveProfile();
+        if (DashboardUI.Instance != null) DashboardUI.Instance.UpdateUserInfo();
                 Debug.Log("Premium Season Pass Activated!");
             }
         });

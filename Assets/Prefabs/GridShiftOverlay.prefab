@@ -100,8 +100,17 @@ MonoBehaviour:
   puzzleTime: 30
   isSolved: 0
   isTimedOut: 0
+  isPlayerControlled: 1
+  isInteractable: 1
+  isInverted: 0
+  freezeTimer: 0
   inputEnabled: 1
+  allowAutomatedInput: 0
   difficulty: 1
+  shakeDuration: 0.2
+  shakeMagnitude: 5
+  flashColor: {r: 1, g: 0, b: 0, a: 1}
+  flashDuration: 0.1
   gridSize: 3
   tilePrefab: {fileID: 5078969085130178101, guid: 8a4f63c3630c41f4eab619a8b376f833, type: 3}
   gridContainer: {fileID: 3060955035196413614}
@@ -879,7 +888,7 @@ MonoBehaviour:
   m_linkedTextComponent: {fileID: 0}
   parentLinkedComponent: {fileID: 0}
   m_enableKerning: 0
-  m_ActiveFontFeatures: 6e72656b
+  m_ActiveFontFeatures: 6e72656bu
   m_enableExtraPadding: 0
   checkPaddingRequired: 0
   m_isRichText: 1

@@ -27,69 +27,64 @@ public class TargetShootingPuzzle : BasePuzzle
         public float scale;
         public int colorType;
         public bool isHit;
+        public int slot;
     }
 
     private List<ActiveTarget> _activeTargets = new List<ActiveTarget>();
+    private readonly GridTile[] retiringTargets = new GridTile[4];
     private int _totalRequiredHits;
     private int _successfulHits;
+    public int SuccessfulHits=>_successfulHits;
+    public int RequiredHits=>_totalRequiredHits;
 
     protected override void BuildBoard()
     {
         ClearBoard();
         
         _successfulHits = 0;
-        _totalRequiredHits = rng.Next(minTargets + difficulty, maxTargets + difficulty);
-        if (_totalRequiredHits < 3) _totalRequiredHits = 3; // Ensure at least 3
+        _totalRequiredHits = ScoreGoalCurve.Hunt(minTargets, maxTargets, difficulty, rng);
 
-        // Spawn initial targets (up to 3)
-        int initialCount = Mathf.Min(3, _totalRequiredHits);
-        for (int i = 0; i < initialCount; i++)
-        {
-            SpawnTarget();
-        }
+        ReplenishTargets();
     }
 
-    private void SpawnTarget()
+    private bool SpawnTarget()
     {
-        if (targetPrefab == null || spawnArea == null) return;
+        if (targetPrefab == null || spawnArea == null ||
+            targetPrefab.transform is not RectTransform prefabRect) return false;
 
-        GameObject go = Instantiate(targetPrefab, spawnArea);
-        RectTransform rt = (RectTransform)go.transform;
-        
-        float width = spawnArea.rect.width > 100 ? spawnArea.rect.width : 2200f;
-        float height = spawnArea.rect.height > 100 ? spawnArea.rect.height : 1300f;
-        
-        // Random position within calculated area, ensuring no overlapping
-        float minDistance = 260f; // Minimum distance in pixels to prevent overlaps
-        Vector2 pos = Vector2.zero;
-        bool posValid = false;
-        int retries = 0;
-
-        while (!posValid && retries < 60)
-        {
-            float rx = (float)(rng.NextDouble() - 0.5f) * (width * 0.85f);
-            float ry = (float)(rng.NextDouble() - 0.5f) * (height * 0.75f);
-            pos = new Vector2(rx, ry);
-            
-            posValid = true;
-            foreach (var active in _activeTargets)
-            {
-                if (active != null && active.tile != null)
-                {
-                    float dist = Vector2.Distance(((RectTransform)active.tile.transform).anchoredPosition, pos);
-                    if (dist < minDistance)
-                    {
-                        posValid = false;
-                        break;
-                    }
-                }
-            }
-            retries++;
+        // Four lanes leave room for three live targets plus one fading piece.
+        // Never reuse a lane until its old artwork has actually disappeared.
+        int first=rng.Next(0,retiringTargets.Length);
+        int slot=-1;
+        for(int i=0;i<retiringTargets.Length;i++){
+            int candidate=(first+i)%retiringTargets.Length;
+            if(retiringTargets[candidate]!=null)continue;
+            bool inUse=false;
+            foreach(var target in _activeTargets)
+                if(target.slot==candidate && target.tile!=null){inUse=true;break;}
+            if(!inUse){slot=candidate;break;}
         }
+        if(slot<0)return false;
 
-        rt.anchoredPosition = pos;
-        rt.localScale = Vector3.one * targetScale;
+        float width=spawnArea.rect.width;
+        float height=spawnArea.rect.height;
+        if(width<=1f || height<=1f)return false;
+        Vector2 spacing=new(width*.62f,height*.54f);
+        Vector2 dimensions=prefabRect.rect.size;
+        float scale=Mathf.Min(targetScale,
+            Mathf.Min(spacing.x*.9f/Mathf.Max(1f,dimensions.x),spacing.y*.9f/Mathf.Max(1f,dimensions.y)));
+        if(scale<=0f)return false;
+        Vector2 jitter=Vector2.Min(new Vector2(width*.065f,height*.065f),
+            (spacing-dimensions*scale)*.40f);
+        Vector2 pos=new((slot%2==0?-1f:1f)*spacing.x*.5f,
+            (slot<2?-1f:1f)*spacing.y*.5f);
+        pos.x+=((float)rng.NextDouble()*2f-1f)*jitter.x;
+        pos.y+=((float)rng.NextDouble()*2f-1f)*jitter.y;
 
+        GameObject go=Instantiate(targetPrefab,spawnArea);
+        var rt=(RectTransform)go.transform;
+        rt.anchoredPosition=pos;
+        rt.localScale=Vector3.one*scale;
         GridTile tile = go.GetComponent<GridTile>();
         if (tile != null)
         {
@@ -109,7 +104,8 @@ public class TargetShootingPuzzle : BasePuzzle
                 tile = tile,
                 spawnTime = Time.time,
                 duration = targetDuration - (difficulty * 0.2f), // scales down with higher difficulty
-                scale = targetScale,
+                scale = scale,
+                slot = slot,
                 colorType = type,
                 isHit = false
             };
@@ -118,7 +114,10 @@ public class TargetShootingPuzzle : BasePuzzle
             if (active.duration < 1.8f) active.duration = 1.8f;
 
             _activeTargets.Add(active);
+            return true;
         }
+        Destroy(go);
+        return false;
     }
 
     private void OnTargetClicked(GridTile tile)
@@ -127,10 +126,11 @@ public class TargetShootingPuzzle : BasePuzzle
 
         // Find the active target info
         ActiveTarget target = _activeTargets.Find(t => t.tile == tile);
-        if (target == null || target.isHit) return;
+        if (target == null || target.isHit || Time.time-target.spawnTime>=target.duration) return;
 
         target.isHit = true;
-        _activeTargets.Remove(target); // Remove from active list immediately to make space for replenishment
+        _activeTargets.Remove(target);
+        retiringTargets[target.slot]=tile;
         _successfulHits++;
 
         // Play shoot audio
@@ -147,7 +147,7 @@ public class TargetShootingPuzzle : BasePuzzle
         if (frames != null && frames.Length > 0)
         {
             tile.Image.raycastTarget = false; // Prevent multi-clicks
-            tile.transform.localScale = Vector3.one * targetScale; // Reset to full scale for slam shatter
+            tile.transform.localScale = Vector3.one * target.scale; // Reset to full scale for slam shatter
             tile.Image.color = Color.white; // Reset color to full white
             
             anim.PlaySet(frames, 24f, false, () => {
@@ -176,7 +176,7 @@ public class TargetShootingPuzzle : BasePuzzle
         int targetActiveCount = Mathf.Min(3, _totalRequiredHits - _successfulHits);
         while (_activeTargets.Count < targetActiveCount)
         {
-            SpawnTarget();
+            if(!SpawnTarget())break;
         }
     }
 
@@ -189,19 +189,17 @@ public class TargetShootingPuzzle : BasePuzzle
         for (int i = _activeTargets.Count - 1; i >= 0; i--)
         {
             ActiveTarget target = _activeTargets[i];
-            if (target == null || target.tile == null || target.isHit) continue;
+            if (target == null || target.tile == null || target.isHit){_activeTargets.RemoveAt(i);continue;}
 
             float age = Time.time - target.spawnTime;
             float ratio = 1f - (age / target.duration);
 
             if (ratio <= 0f)
             {
-                // Target expired! Remove and despawn gracefully
+                // A departing target still owns its lane until the fade ends.
                 _activeTargets.RemoveAt(i);
+                retiringTargets[target.slot]=target.tile;
                 StartCoroutine(DespawnTargetRoutine(target.tile));
-                
-                // Replenish target
-                ReplenishTargets();
             }
             else
             {
@@ -211,6 +209,7 @@ public class TargetShootingPuzzle : BasePuzzle
                 target.tile.Image.color = Color.Lerp(new Color(1f, 0.4f, 0.4f, 0.8f), Color.white, ratio);
             }
         }
+        ReplenishTargets();
     }
 
     private IEnumerator DespawnTargetRoutine(GridTile tile)
@@ -261,12 +260,15 @@ public class TargetShootingPuzzle : BasePuzzle
             if (t != null && t.tile != null) Destroy(t.tile.gameObject);
         }
         _activeTargets.Clear();
+        System.Array.Clear(retiringTargets,0,retiringTargets.Length);
         
         if (spawnArea != null)
         {
             for (int i = spawnArea.childCount - 1; i >= 0; i--)
             {
-                Destroy(spawnArea.GetChild(i).gameObject);
+                var child=spawnArea.GetChild(i).gameObject;
+                child.SetActive(false);
+                Destroy(child);
             }
         }
     }

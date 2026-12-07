@@ -1,54 +1,59 @@
 using UnityEngine;
+using UnityEngine.UI;
+using System;
 using System.Collections.Generic;
+using System.Linq;
+using TMPro;
+
+[Serializable]
+public class MatchResult
+{
+    public string playerName;
+    public int score;
+    public float multiplier;
+    public bool isWinner;
+    public int xpGained;
+    public int coinsGained;
+}
 
 public class MatchScoreboardUI : MonoBehaviour
 {
     public static MatchScoreboardUI Instance;
 
+    public GameObject panel;
+    public Transform container;
+    public GameObject rowPrefab;
+
     private void Awake()
     {
         if (Instance == null) Instance = this;
         else Destroy(gameObject);
+        
+        if (panel != null) panel.SetActive(false);
     }
 
     public void Show(List<MatchResult> results)
     {
-        // Show scoreboard - called by RankedMatchManager and BrainVSBrainManager
-        var leaderboard = FindAnyObjectByType<MatchLeaderboard>();
-        if (leaderboard == null)
-        {
-            var go = new GameObject("MatchLeaderboard");
-            leaderboard = go.AddComponent<MatchLeaderboard>();
-        }
+        if (panel != null) panel.SetActive(true);
         
-        var entries = new List<LeaderboardEntry>();
-        int rank = 1;
-        foreach (var r in results)
+        foreach (Transform child in container) Destroy(child.gameObject);
+
+        foreach (var res in results.OrderByDescending(r => r.score))
         {
-            entries.Add(new LeaderboardEntry
+            GameObject go = Instantiate(rowPrefab, container);
+            // Assuming rowPrefab has a script or specific names
+            var texts = go.GetComponentsInChildren<TextMeshProUGUI>();
+            if (texts.Length >= 3)
             {
-                playerName = r.playerName,
-                scoreLabel = "SCORE: " + r.score,
-                placeLabel = PlaceLabel(rank++),
-                emblem = null
-            });
-        }
-        
-        Canvas canvas = FindAnyObjectByType<Canvas>();
-        if (canvas != null)
-        {
-            leaderboard.Show("RESULTS", entries);
+                texts[0].text = res.playerName + (res.isWinner ? " (WINNER)" : "");
+                texts[1].text = $"Score: {res.score}";
+                texts[2].text = $"+{res.xpGained} XP / +{res.coinsGained} Coins";
+            }
         }
     }
-    
-    private string PlaceLabel(int rank)
+
+    public void OnContinueClicked()
     {
-        switch (rank)
-        {
-            case 1: return "1ST";
-            case 2: return "2ND";
-            case 3: return "3RD";
-            default: return rank + "TH";
-        }
+        if (GameManager.Instance != null) GameManager.Instance.ReturnToMenu();
     }
 }

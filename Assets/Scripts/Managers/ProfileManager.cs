@@ -75,6 +75,7 @@ public class ProfileManager : MonoBehaviour
 
     public void SaveProfile()
     {
+        if (RivalCloudAccount.SignedIn) return; // Guest state is not saved while using an account.
         string json = JsonUtility.ToJson(currentProfile);
         PlayerPrefs.SetString("PlayerProfile", json);
         PlayerPrefs.Save();
@@ -124,6 +125,7 @@ public class ProfileManager : MonoBehaviour
     // RankedMatchManager and BrainVSBrainManager at match end.
     public void AwardRp(int amount, bool won)
     {
+        if (RivalCloudAccount.SignedIn) return; // Cloud awards are computed only by the server.
         if (currentProfile == null) return;
         currentProfile.rankPoints += amount;
         if (won) currentProfile.totalWins++;

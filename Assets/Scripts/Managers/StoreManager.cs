@@ -21,6 +21,7 @@ public class StoreManager : MonoBehaviour
 
     public void PurchaseItemWithCoins(CustomizationItem item)
     {
+        if (RivalCloudAccount.SignedIn) { Debug.LogWarning(RivalCloudAccount.StoreUnavailable); return; }
         var profile = ProfileManager.Instance.currentProfile;
         if (profile.coins >= item.coinPrice)
         {
@@ -37,6 +38,7 @@ public class StoreManager : MonoBehaviour
 
     public void PurchaseItemWithGems(CustomizationItem item)
     {
+        if (RivalCloudAccount.SignedIn) { Debug.LogWarning(RivalCloudAccount.StoreUnavailable); return; }
         var profile = ProfileManager.Instance.currentProfile;
         if (profile.gems >= item.gemPrice)
         {
@@ -53,9 +55,11 @@ public class StoreManager : MonoBehaviour
 
     public void PurchaseBundle(StoreBundle bundle)
     {
+        if (RivalCloudAccount.SignedIn) { Debug.LogWarning(RivalCloudAccount.StoreUnavailable); return; }
         if (bundle.usdPrice > 0)
         {
             PayPalService.Instance.InitiatePayment(bundle.usdPrice, bundle.bundleName, (success) => {
+                if (RivalCloudAccount.SignedIn) return;
                 if (success)
                 {
                     var profile = ProfileManager.Instance.currentProfile;

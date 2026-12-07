@@ -43,6 +43,7 @@ public class FFAHudController : MonoBehaviour
     private bool restarting;
     private readonly List<PlayerCard> cards = new List<PlayerCard>();
     private bool built = false;
+    private Vector2 lastCardCanvasSize = new Vector2(-1, -1);
 
     private HashSet<int> eliminatedPlayerIds = new HashSet<int>();
 
@@ -100,10 +101,6 @@ public class FFAHudController : MonoBehaviour
         cards.Clear();
         eliminatedPlayerIds.Clear();
 
-        // Rivals get deterministic random cosmetics; local uses equipped + rank.
-        var rivalRng = new System.Random(match.seed);
-        var lib = CosmeticLibrary.Instance;
-
         // Local player first so "YOU" is always in the top-left corner; the rest
         // keep their original order. OrderByDescending is a stable sort.
         var ordered = match.allPlayers.OrderByDescending(p => p.isLocal).ToList();
@@ -114,14 +111,7 @@ public class FFAHudController : MonoBehaviour
             PlayerCard card = Instantiate(cardPrefab, cardContainer);
             card.gameObject.SetActive(true);
 
-            CosmeticLoadout loadout = default;
-            if (lib != null)
-            {
-                if (player.isLocal && ProfileManager.Instance != null && ProfileManager.Instance.currentProfile != null)
-                    loadout = lib.BuildLocalLoadout(ProfileManager.Instance.currentProfile);
-                else
-                    loadout = lib.BuildRandomLoadout(rivalRng);
-            }
+            CosmeticLoadout loadout = LoadingScreen.RosterLoadout(match.seed, player.playerId, player.isLocal, player.isBot);
 
             card.Bind(player, loadout);
             // Anchor each card to the corner that matches its player's platform
@@ -138,26 +128,41 @@ public class FFAHudController : MonoBehaviour
         built = true;
     }
 
-    // Anchors a card into the screen corner matching its player's slot, mirroring
-    // the platform-character layout (Character_0..3):
-    //   id 0 = top-left, id 1 = top-right, id 2 = bottom-left, id 3 = bottom-right.
-    // CardContainer is a full-screen stretch rect, so these corners are the actual
-    // screen corners. cornerInset keeps the card off the very edge.
+    // Use the actual root canvas, not the oversized authored cardContainer.
+    // Keep the card near its assigned platform and inside the browser viewport.
     private void PositionCardInCorner(PlayerCard card, int playerId)
     {
         RectTransform rt = card.GetComponent<RectTransform>();
-        if (rt == null) return;
+        Canvas canvas = cardContainer != null ? cardContainer.GetComponentInParent<Canvas>() : null;
+        if (rt == null || canvas == null || canvas.rootCanvas.transform is not RectTransform viewport) return;
+        Rect view = viewport.rect;
+        if (view.width < 1 || view.height < 1) return;
 
-        bool left = (playerId % 2) == 0;
+        bool left = playerId % 2 == 0;
         bool top = playerId < 2;
+        Vector2 corner = new Vector2(left ? 0 : 1, top ? 1 : 0);
+        rt.anchorMin = rt.anchorMax = rt.pivot = corner;
+        Vector3 parentScale = rt.parent.lossyScale;
+        Vector3 rootScale = viewport.lossyScale;
+        var w = Mathf.Max(1, rt.rect.width);
+        var h = Mathf.Max(1, rt.rect.height);
+        float inset = Mathf.Min(Mathf.Max(0, cornerInset), Mathf.Min(view.width, view.height) * .042f);
+        float scale = Mathf.Min(Mathf.Max(.01f, cardScale), Mathf.Min(view.width * .207f / w, view.height * .18f / h));
+        rt.localScale = new Vector3(scale * rootScale.x / Mathf.Max(.0001f, parentScale.x),
+                                    scale * rootScale.y / Mathf.Max(.0001f, parentScale.y), 1);
+        rt.position = viewport.TransformPoint(new Vector3(left ? view.xMin + inset : view.xMax - inset,
+                                                         top ? view.yMax - inset : view.yMin + inset, 0));
+    }
 
-        Vector2 corner = new Vector2(left ? 0f : 1f, top ? 1f : 0f);
-        rt.anchorMin = corner;
-        rt.anchorMax = corner;
-        rt.pivot = corner;
-        rt.localScale = Vector3.one * cardScale;
-        rt.anchoredPosition = new Vector2(left ? cornerInset : -cornerInset,
-                                          top ? -cornerInset : cornerInset);
+    private void RefreshCardBounds()
+    {
+        Canvas canvas = cardContainer != null ? cardContainer.GetComponentInParent<Canvas>() : null;
+        if (!built || canvas == null || canvas.rootCanvas.transform is not RectTransform viewport) return;
+        Vector2 size = viewport.rect.size;
+        if ((lastCardCanvasSize - size).sqrMagnitude < .25f) return;
+        lastCardCanvasSize = size;
+        foreach (var card in cards)
+            if (card != null && card.BoundPlayer != null) PositionCardInCorner(card, card.BoundPlayer.playerId);
     }
 
     private void RefreshCards()
@@ -181,11 +186,6 @@ public class FFAHudController : MonoBehaviour
                 // 1. Play Explosion animation on Card
                 card.ExplodeCard(explosionSprite);
 
-                // 2. Play Platform Characters elimination sequence
-                if (FFAArenaCharacterController.Instance != null)
-                {
-                    FFAArenaCharacterController.Instance.PlayEliminationSequence(id, null);
-                }
             }
         }
 
@@ -198,6 +198,7 @@ public class FFAHudController : MonoBehaviour
 
     private void Update()
     {
+        RefreshCardBounds();
         if (match == null) return;
 
         Player holder = match.currentBombHolder;
@@ -209,7 +210,10 @@ public class FFAHudController : MonoBehaviour
         float norm = match.CurrentFuseNormalized;
         if (fuseFill != null) fuseFill.fillAmount = norm;
         if (fuseText != null)
-            fuseText.text = match.isMatchComplete ? "" : Mathf.CeilToInt(match.CurrentFuseRemaining) + "s";
+        {
+            int seconds = Mathf.CeilToInt(match.CurrentFuseRemaining);
+            fuseText.text = match.isMatchComplete ? "" : $"{seconds / 60}:{seconds % 60:00}";
+        }
 
         // Tint the fuse red as it runs low.
         if (fuseFill != null)

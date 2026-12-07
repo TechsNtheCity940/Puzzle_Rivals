@@ -23,17 +23,32 @@ public class BinaryBurstPuzzle : BasePuzzle
 
     private List<BinaryNode> _nodes = new List<BinaryNode>();
     private BinarySolver _solver;
-    private int _nodeCount = 6; // default, will be overridden by difficulty
+    private int _nodeCount = 6;
+    public int TargetValue { get; private set; }
+    public int StartingValue { get; private set; }
+    public int CurrentValue => _solver?.CurrentSum() ?? StartingValue;
 
     protected override void BuildBoard()
     {
-        // Determine node count based on difficulty (4-8 nodes)
-        _nodeCount = Mathf.Clamp(4 + difficulty / 2, 4, 8);
-        int maxValue = (int)Mathf.Pow(2, _nodeCount) - 1;
-        int targetValue = Random.Range(1, maxValue + 1);
+        _nodeCount = Mathf.Clamp(5 + difficulty, 6, 8);
+        int[] shuffled = new int[_nodeCount];
+        for(int i=0;i<_nodeCount;i++)shuffled[i]=1<<i;
+        for(int i=_nodeCount-1;i>0;i--){
+            int j=rng.Next(i+1);
+            (shuffled[i],shuffled[j])=(shuffled[j],shuffled[i]);
+        }
+        // Disjoint extra lights and missing lights force both subtraction and
+        // addition. Each power of two is unique; no alternate one-tap sum exists.
+        int offCount=difficulty>=3?2:1;
+        int onCount= difficulty<=2 ? Mathf.Clamp(difficulty+1,2,3) : Mathf.Clamp(difficulty,3,5);
+        StartingValue=TargetValue=0;
+        for(int i=0;i<offCount;i++)StartingValue|=shuffled[i];
+        for(int i=offCount;i<offCount+onCount;i++)TargetValue|=shuffled[i];
+        for(int i=offCount+onCount;i<_nodeCount;i++)
+            if(rng.Next(2)==0){StartingValue|=shuffled[i];TargetValue|=shuffled[i];}
 
         // UI
-        if (targetText != null) targetText.text = "TARGET: " + targetValue;
+        if (targetText != null) targetText.text = "TARGET: " + TargetValue;
 
         // Clear existing nodes
         ClearContainer();
@@ -45,13 +60,14 @@ public class BinaryBurstPuzzle : BasePuzzle
             int val = (int)Mathf.Pow(2, i);
             GameObject go = Instantiate(nodePrefab, nodeContainer);
             BinaryNode node = go.GetComponent<BinaryNode>();
-            node.Init(val, nodeOffSprite, nodeOnSprite);
+            node.Init(val, nodeOffSprite, nodeOnSprite, canToggle: CanAcceptInput);
+            node.SetVisual((StartingValue&val)!=0,nodeOffSprite,nodeOnSprite);
             node.OnToggled += HandleNodeToggled;
             _nodes.Add(node);
         }
 
         // Initialize the solver before reading its current sum.
-        _solver = new BinarySolver(_nodes, targetValue);
+        _solver = new BinarySolver(_nodes, TargetValue);
         UpdateCurrentText();
     }
 
@@ -59,6 +75,7 @@ public class BinaryBurstPuzzle : BasePuzzle
     {
         foreach (Transform child in nodeContainer)
         {
+            child.gameObject.SetActive(false);
             Destroy(child.gameObject);
         }
     }
@@ -80,41 +97,25 @@ public class BinaryBurstPuzzle : BasePuzzle
 
     private void CheckWin()
     {
-        if (_solver.IsSolved && !isSolved)
+        if (_solver == null || !_solver.IsSolved || !CanAcceptInput()) return;
+        // Commit on the exact sum. The arena owns the post-solve presentation,
+        // so neither an extra click nor the clock can change the result.
+        if (nodeSolveFrames != null && nodeSolveFrames.Length > 0)
         {
-            StartCoroutine(WinRoutine());
-        }
-    }
-
-    private IEnumerator WinRoutine()
-    {
-        foreach (var node in _nodes)
-        {
-            if (node.IsOn)
+            foreach (var node in _nodes)
             {
-                var anim = node.gameObject.AddComponent<UISpriteSheetAnimator>();
-                anim.PlaySet(nodeSolveFrames, 12f, false, () => 
-                {
-                    // Animation complete - sprite stays on last frame (solve frames)
-                });
+                if (!node.IsOn) continue;
+                var anim = node.GetComponent<UISpriteSheetAnimator>();
+                if (anim == null) anim = node.gameObject.AddComponent<UISpriteSheetAnimator>();
+                anim.playOnEnable = false;
+                anim.PlaySet(nodeSolveFrames,12f,false);
             }
         }
-        yield return new WaitForSeconds(0.5f);
         Solve();
     }
-
     public override void AutoSolveChunk()
     {
-        if (isSolved || isTimedOut) return;
-
-        var nodeToToggle = _solver.GetNextNodeToToggle();
-        if (nodeToToggle != null && CanAcceptInput())
-        {
-            // Fixed: Use Toggle() instead of ToggleManual(bool) to flip the state
-            nodeToToggle.Toggle();
-            UpdateCurrentText();
-            // No need to call UpdatePowerFlow; BinaryBurstPuzzle doesn't have power flow.
-            // If there is a generic update needed, you could call base.Update() or similar.
-        }
+        if (_solver == null || !CanAcceptInput()) return;
+        _solver.GetNextNodeToToggle()?.Toggle();
     }
 }

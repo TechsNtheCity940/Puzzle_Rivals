@@ -37,6 +37,7 @@ public class BrainVSBrainManager : MonoBehaviour
 
     // Events for HUD
     public event System.Action OnScoreChanged;
+    public event System.Action<bool> OnAttackCharged;
     public event System.Action<string, Color> OnNotification;
     public event System.Action<bool> OnMatchEnded;
 
@@ -115,6 +116,7 @@ public class BrainVSBrainManager : MonoBehaviour
             if (isPlayer) lastPlayerAttackCheckpoint += attackPointThreshold;
             else lastOpponentAttackCheckpoint += attackPointThreshold;
 
+            OnAttackCharged?.Invoke(isPlayer);
             bool inLead = isPlayer ? (playerPoints >= opponentPoints) : (opponentPoints >= playerPoints);
 
             if (inLead)
@@ -188,8 +190,8 @@ public class BrainVSBrainManager : MonoBehaviour
 
     private void CreatePuzzleRoots()
     {
-        playerPuzzleRoot = CreatePuzzleRoot("PlayerPuzzleViewport", new Vector2(0f, 0f), new Vector2(0.5f, 1f));
-        opponentPuzzleRoot = CreatePuzzleRoot("OpponentPuzzleViewport", new Vector2(0.5f, 0f), new Vector2(1f, 1f));
+        playerPuzzleRoot = CreatePuzzleRoot("PlayerPuzzleViewport", new Vector2(.024f, .027f), new Vector2(.484f, .847f));
+        opponentPuzzleRoot = CreatePuzzleRoot("OpponentPuzzleViewport", new Vector2(.516f, .027f), new Vector2(.976f, .847f));
     }
 
     private RectTransform CreatePuzzleRoot(string rootName, Vector2 anchorMin, Vector2 anchorMax)
@@ -201,6 +203,7 @@ public class BrainVSBrainManager : MonoBehaviour
         rect.anchorMax = anchorMax;
         rect.offsetMin = Vector2.zero;
         rect.offsetMax = Vector2.zero;
+        root.AddComponent<BvBBoardFit>().Attach(rect);
         return rect;
     }
 
@@ -211,7 +214,11 @@ public class BrainVSBrainManager : MonoBehaviour
         if (parent == null) return;
 
         GameObject oldObject = isPlayer ? playerPuzzleObject : opponentPuzzleObject;
-        if (oldObject != null) Destroy(oldObject);
+        if (oldObject != null)
+        {
+            oldObject.SetActive(false);
+            Destroy(oldObject);
+        }
 
         var candidates = new List<GameObject>();
         foreach (var prefab in overlayPrefabs)
@@ -224,7 +231,8 @@ public class BrainVSBrainManager : MonoBehaviour
             return;
         }
 
-        GameObject instance = Instantiate(candidates[rng.Next(candidates.Count)], parent, false);
+        BvBBoardFit fit = parent.GetComponent<BvBBoardFit>();
+        GameObject instance = Instantiate(candidates[rng.Next(candidates.Count)], fit.Design, false);
         var rect = instance.GetComponent<RectTransform>();
         if (rect != null)
         {
@@ -245,10 +253,17 @@ public class BrainVSBrainManager : MonoBehaviour
 
         puzzle.inputEnabled = isPlayer || !opponentIsBot;
         puzzle.allowAutomatedInput = !isPlayer && opponentIsBot;
+        puzzle.isPlayerControlled = isPlayer;
         puzzle.OnSolved += _ => OnPuzzleSolved(isPlayer);
+        puzzle.OnTimedOut += failed =>
+        {
+            if (isMatchActive && failed == (isPlayer ? playerPuzzle : opponentPuzzle))
+                StartCoroutine(RespawnPuzzleAfterDelay(isPlayer)); // failed board: no points
+        };
         int difficulty = Mathf.Clamp(1 + (playerPoints + opponentPoints) / 600, 1, 5);
         puzzle.InitializePuzzle(difficulty, rng.Next());
         puzzle.StartPuzzle();
+        fit.Bind(instance, puzzle);
 
         var group = parent.GetComponent<CanvasGroup>();
         if (group != null)
@@ -298,12 +313,13 @@ public class BrainVSBrainManager : MonoBehaviour
         if (opponentPuzzle != null) opponentPuzzle.StopPuzzle();
         Debug.Log($"Match Over! Winner: {(playerWon ? "Player" : "Opponent")}");
         
-        int baseXP = 50;
-        int winXP = playerWon ? 100 : 20;
-        int coins = playerWon ? 25 : 5;
+        bool awardGuest = !RivalCloudAccount.SignedIn;
+        int baseXP = awardGuest ? 50 : 0;
+        int winXP = awardGuest ? (playerWon ? 100 : 20) : 0;
+        int coins = awardGuest ? (playerWon ? 25 : 5) : 0;
 
-        if (SeasonPassManager.Instance != null) SeasonPassManager.Instance.AddXP(baseXP + winXP);
-        if (ProfileManager.Instance != null && ProfileManager.Instance.currentProfile != null)
+        if (awardGuest && SeasonPassManager.Instance != null) SeasonPassManager.Instance.AddXP(baseXP + winXP);
+        if (awardGuest && ProfileManager.Instance != null && ProfileManager.Instance.currentProfile != null)
         {
             ProfileManager.Instance.currentProfile.coins += coins;
             if (playerWon) ProfileManager.Instance.currentProfile.totalWins++;
@@ -334,13 +350,6 @@ public class BrainVSBrainManager : MonoBehaviour
             if (defPuzzle != null) VFXManager.Instance.PlayDefenseEffect(defPuzzle.transform.position);
         }
 
-        if (BrainVSBrainUI.Instance != null)
-        {
-            string msg = isPlayerDefending ? $"Player Defense: {defense}!" : $"Opponent Defense: {defense}!";
-            Color color = isPlayerDefending ? Color.green : new Color(1, 0.5f, 0); // Orange
-            BrainVSBrainUI.Instance.ShowNotification(msg, color);
-        }
-
         switch (defense)
         {
             case DefenseType.Block:
@@ -359,6 +368,20 @@ public class BrainVSBrainManager : MonoBehaviour
                 if (puzzle != null) puzzle.AutoSolveChunk();
                 break;
         }
+
+        string who = isPlayerDefending ? "YOU" : "OPPONENT";
+        string message = defense switch
+        {
+            DefenseType.Block => $"{who}: BLOCKED {incomingAttack}",
+            DefenseType.Rebound => $"{who}: REFLECTED {incomingAttack}",
+            DefenseType.Absorb => $"{who}: ABSORBED +25",
+            DefenseType.AutoSolve => $"{who}: AUTO-SOLVE STEP",
+            _ => $"{who}: DEFENDED"
+        };
+        Color color = isPlayerDefending ? new Color(.57f, 1f, .76f) : new Color(1f, .77f, .45f);
+        if (BrainVSBrainUI.Instance != null) BrainVSBrainUI.Instance.ShowNotification(message, color);
+        OnNotification?.Invoke(message, color);
+        OnScoreChanged?.Invoke();
     }
     
     private void ExecuteAttack(AttackType type, bool targetIsPlayer)

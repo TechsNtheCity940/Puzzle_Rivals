@@ -1,100 +1,85 @@
-using System;
 using UnityEngine;
-using UnityEngine.EventSystems;
 using UnityEngine.UI;
+using TMPro;
 
-// A single tile in the RuleBreaker puzzle grid.
-// Lives on Assets/Prefabs/RuleBreakerTile.prefab. The prefab wires:
-//   backgroundImage -> root UnityEngine.UI.Image
-//   shapeImage      -> child "Shape" UnityEngine.UI.Image
-//   numberText      -> child "Number" TMP text
-// It also has a Button whose OnClick UnityEvent invokes OnClick() on this script,
-// while this class also implements IPointerClickHandler; both paths are deduped
-// per frame so a single tap raises OnClicked exactly once.
-public class RuleBreakerTile : MonoBehaviour, IPointerClickHandler
+public class RuleBreakerTile : MonoBehaviour
 {
-    [Header("Tile State")]
-    public int x;
-    public int y;
+    public int x, y;
     public int number;
     public int colorID;
-    public int shapeID;
+    public int shapeID; // 0: Square, 1: Circle, 2: Triangle, 3: Diamond
     public bool isSelected;
 
-    [Header("References")]
+    [Header("Visuals")]
     public Image backgroundImage;
     public Image shapeImage;
-    public TMPro.TMP_Text numberText;
+    public TextMeshProUGUI numberText;
+    
+    private RuleBreakerPuzzle puzzle;
+    private Color originalColor;
 
-    public event Action<RuleBreakerTile> OnClicked;
-
-    private int _lastClickFrame = -1;
-
-    public void Init(int xCoord, int yCoord, int tileNumber, int tileColorID, int tileShapeID,
-        Color[] tileColors, Sprite[] shapeSprites)
+    public void Setup(int x, int y, RuleBreakerPuzzle puzzle, int num, int colorIdx, int shapeIdx, Color color, Sprite shapeSprite)
     {
-        x = xCoord;
-        y = yCoord;
-        number = tileNumber;
-        colorID = tileColorID;
-        shapeID = tileShapeID;
-        isSelected = false;
+        this.x = x;
+        this.y = y;
+        this.puzzle = puzzle;
+        this.number = num;
+        this.colorID = colorIdx;
+        this.shapeID = shapeIdx;
+        this.originalColor = color;
 
-        if (backgroundImage != null && tileColors != null && tileColors.Length > 0)
+        if (backgroundImage != null)
         {
-            int ci = Mathf.Clamp(tileColorID, 0, tileColors.Length - 1);
-            backgroundImage.color = tileColors[ci];
+            var face=PuzzleProductionArt.Sprite("rule_plate");
+            if(face!=null) backgroundImage.sprite=face;
+            backgroundImage.color = originalColor;
         }
-
         if (shapeImage != null)
         {
-            if (shapeSprites != null && shapeSprites.Length > 0)
-            {
-                int si = Mathf.Clamp(tileShapeID, 0, shapeSprites.Length - 1);
-                shapeImage.sprite = shapeSprites[si];
-                shapeImage.enabled = shapeImage.sprite != null;
-            }
-            else
-            {
-                shapeImage.enabled = false;
-            }
+            RelayoutChild(shapeImage.rectTransform, new Vector2(.13f,.18f), new Vector2(.57f,.82f));
+            shapeImage.sprite = shapeSprite;
+            shapeImage.color = Color.white;
+            shapeImage.preserveAspect = true;
+            shapeImage.raycastTarget = false;
         }
-
         if (numberText != null)
         {
-            numberText.text = tileNumber.ToString();
+            RelayoutChild(numberText.rectTransform, new Vector2(.55f,.14f), new Vector2(.96f,.86f));
+            numberText.text = number.ToString();
+            numberText.color = Color.white;
+            numberText.fontStyle = FontStyles.Bold;
+            numberText.alignment = TextAlignmentOptions.Center;
+            numberText.enableAutoSizing = true;
+            numberText.fontSizeMin = 14;
+            numberText.fontSizeMax = 44;
+            numberText.raycastTarget = false;
         }
+        
+        SetSelected(false);
+    }
+
+    static void RelayoutChild(RectTransform rect, Vector2 min, Vector2 max)
+    {
+        rect.anchorMin = min;
+        rect.anchorMax = max;
+        rect.offsetMin = Vector2.zero;
+        rect.offsetMax = Vector2.zero;
     }
 
     public void SetSelected(bool selected)
     {
         isSelected = selected;
-        // Dim selected tiles so claimed cells read clearly against the rest.
         if (backgroundImage != null)
         {
-            Color c = backgroundImage.color;
-            c.a = selected ? 0.35f : 1f;
-            backgroundImage.color = c;
+            backgroundImage.color = selected ? Color.Lerp(originalColor,new Color32(255,223,145,255),.42f) :
+                Color.Lerp(originalColor,Color.white,.24f);
+            if(numberText!=null)numberText.color=selected?new Color32(255,228,157,255):Color.white;
+            transform.localScale = Vector3.one * (selected ? 1.06f : 1f);
         }
     }
 
-    public void OnPointerClick(PointerEventData eventData)
-    {
-        RaiseClicked();
-    }
-
-    // Hooked up by the prefab's Button OnClick UnityEvent.
     public void OnClick()
     {
-        RaiseClicked();
-    }
-
-    private void RaiseClicked()
-    {
-        // Button.onClick and IPointerClickHandler can both fire for one tap; only
-        // raise once per frame.
-        if (_lastClickFrame == Time.frameCount) return;
-        _lastClickFrame = Time.frameCount;
-        OnClicked?.Invoke(this);
+        puzzle.OnTileClicked(this);
     }
 }

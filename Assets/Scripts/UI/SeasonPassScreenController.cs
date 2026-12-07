@@ -29,6 +29,8 @@ public class SeasonPassScreenController : MonoBehaviour
 
     private void Start()
     {
+        NeonMenuButton.Apply(buyPremiumButton, "premium");
+        NeonMenuButton.Apply(backButton, "back");
         if (buyPremiumButton != null) buyPremiumButton.onClick.AddListener(OnBuyPremium);
         if (backButton != null) backButton.onClick.AddListener(Back);
 

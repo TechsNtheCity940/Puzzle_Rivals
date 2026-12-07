@@ -32,12 +32,12 @@ public static class PuzzleRivalsWebGLDeployBuild
         var options = new BuildPlayerOptions
         {
             scenes = scenes,
-            locationPathName = Path.Combine(output, "index.html"),
+            locationPathName = Path.Combine(output, "PuzzleRivals-WebGL"),
             target = BuildTarget.WebGL,
             options = BuildOptions.None
         };
 
-        BuildReport report = BuildPipeline.BuildPlayer(options);
+        BuildReport report = UnityEditor.BuildPipeline.BuildPlayer(options);
         Debug.Log("PR_WEBGL_BUILD_RESULT=" + report.summary.result);
         Debug.Log("PR_WEBGL_BUILD_ERRORS=" + report.summary.totalErrors);
         Debug.Log("PR_WEBGL_BUILD_WARNINGS=" + report.summary.totalWarnings);

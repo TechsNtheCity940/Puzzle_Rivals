@@ -1,112 +1,76 @@
-using System;
-using System.Collections;
 using UnityEngine;
-using UnityEngine.UI;
 using UnityEngine.EventSystems;
+using UnityEngine.UI;
 
-// Clickable UI tile used by the ComboRush overlay. Holds a grid coordinate and
-// a colour id; raises OnClicked when tapped.
-public class ComboRushTile : UITile
+[RequireComponent(typeof(Image))]
+public class ComboRushTile : MonoBehaviour, IPointerClickHandler, IBeginDragHandler, IDragHandler
 {
+    public int x, y;
     public int colorID;
     public bool isSelected;
-    public bool isBomb;
-    public bool isGeode;
 
-    private Coroutine _pulseRoutine;
+    private ComboRushPuzzle puzzle;
+    private Image image;
+    private Color originalColor;
+    private bool showSprite;
+    private Sprite idleGem, selectedGem;
+    private bool swiped;
 
-    public override void Init(int gx, int gy)
+    public void Setup(int x, int y, ComboRushPuzzle puzzle, int colorID, Color color)
     {
-        base.Init(gx, gy);
-    }
-
-    public void Init(int gx, int gy, int cid)
-    {
-        base.Init(gx, gy);
-        colorID = cid;
-        isBomb = false;
-        isGeode = false;
+        this.x = x;
+        this.y = y;
+        this.puzzle = puzzle;
+        this.colorID = colorID;
+        originalColor = color;
+        image = GetComponent<Image>();
+        var library = PuzzleAssetLibrary.Instance;
+        var art = library != null ? library.comboTiles : null;
+        showSprite = art != null && colorID >= 0 && colorID < art.Length && art[colorID] != null;
+        idleGem = PuzzleProductionArt.Gem(colorID);
+        selectedGem = idleGem != null ? PuzzleProductionArt.Sprite("gem_"+colorID+"_selected") : null;
+        if (idleGem != null) { image.sprite = idleGem; showSprite = true; }
+        else if (showSprite) image.sprite = art[colorID];
+        image.raycastTarget = true;
+        image.preserveAspect = true;
         SetSelected(false);
-    }
-
-    public void SetBomb()
-    {
-        isBomb = true;
-        isGeode = false;
-        transform.localScale = Vector3.one * 1.15f;
-    }
-
-    public void SetGeode()
-    {
-        isGeode = true;
-        isBomb = false;
-        colorID = -1;
-        Image.color = new Color(0.85f, 0.85f, 0.85f, 1f);
     }
 
     public void SetSelected(bool selected)
     {
         isSelected = selected;
-        transform.localScale = selected ? Vector3.one * 1.1f : Vector3.one;
-        Color c = Image.color;
-        float boost = selected ? 1.25f : 1f;
-        Image.color = new Color(
-            Mathf.Clamp01(c.r * boost),
-            Mathf.Clamp01(c.g * boost),
-            Mathf.Clamp01(c.b * boost),
-            c.a);
+        if (image == null) return;
+        if(idleGem!=null)image.sprite=selected?(selectedGem??idleGem):idleGem;
+        image.color = showSprite ? Color.white :
+            (selected ? Color.Lerp(originalColor, Color.white, .3f) : originalColor);
+        transform.localScale = Vector3.one * (selected ? 1.04f : 1f);
     }
 
-    public override void MoveTo(Vector2 anchoredPos, float duration = 0.3f)
+    public void OnPointerClick(PointerEventData eventData)
     {
-        if (_moveRoutine != null) StopCoroutine(_moveRoutine);
-        _moveRoutine = StartCoroutine(MoveRoutine(anchoredPos, duration));
+        if (!eventData.dragging && eventData.button == PointerEventData.InputButton.Left)
+            puzzle?.TapTile(this);
     }
 
-    private IEnumerator MoveRoutine(Vector2 target, float duration)
+    public void OnBeginDrag(PointerEventData eventData)
     {
-        RectTransform rt = (RectTransform)transform;
-        Vector2 start = rt.anchoredPosition;
-        float elapsed = 0;
-        Vector3 startScale = Vector3.one;
-        Vector3 peakScale = Vector3.one * 1.15f;
-
-        while (elapsed < duration)
-        {
-            elapsed += Time.deltaTime;
-            float t = elapsed / duration;
-            float easeT = t * t * (3f - 2f * t);
-            rt.anchoredPosition = Vector2.Lerp(start, target, easeT);
-
-            if (t < 0.5f) transform.localScale = Vector3.Lerp(startScale, peakScale, t * 2f);
-            else transform.localScale = Vector3.Lerp(peakScale, startScale, (t - 0.5f) * 2f);
-
-            yield return null;
-        }
-        rt.anchoredPosition = target;
-        transform.localScale = Vector3.one;
-        _moveRoutine = null;
+        swiped = false;
+        OnDrag(eventData);
     }
 
-    public void PopAndDestroy(float duration = 0.2f)
+    public void OnDrag(PointerEventData eventData)
     {
-        if (_moveRoutine != null) StopCoroutine(_moveRoutine);
-        StartCoroutine(PopAndDestroyRoutine(duration));
-    }
+        if (swiped || puzzle == null || eventData.button != PointerEventData.InputButton.Left ||
+            transform.parent is not RectTransform parent) return;
 
-    private IEnumerator PopAndDestroyRoutine(float duration)
-    {
-        float elapsed = 0;
-        Vector3 startScale = transform.localScale;
-        while (elapsed < duration)
-        {
-            elapsed += Time.deltaTime;
-            float t = elapsed / duration;
-            transform.localScale = Vector3.Lerp(startScale, Vector3.zero, t);
-            yield return null;
-        }
-        Destroy(gameObject);
-    }
+        if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, eventData.pressPosition,
+                eventData.pressEventCamera, out var origin) ||
+            !RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, eventData.position,
+                eventData.pressEventCamera, out var current)) return;
 
-    
+        Vector2 distance = current - origin;
+        if (Mathf.Abs(distance.y) < puzzle.TileSpacing * .3f || Mathf.Abs(distance.y) <= Mathf.Abs(distance.x)) return;
+        swiped = true;
+        puzzle.SwipeTile(this, distance.y > 0f ? 1 : -1);
+    }
 }

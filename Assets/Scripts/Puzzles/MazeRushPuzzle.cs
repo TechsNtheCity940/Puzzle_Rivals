@@ -23,6 +23,7 @@ public class MazeRushPuzzle : BasePuzzle
     public Sprite[] floorFrames;
     public Sprite[] startFrames;
     public Sprite[] exitFrames;
+    public Sprite[] portalFrames;
     public Sprite[] checkpointFrames;
     public Sprite[] playerFrames;
 
@@ -50,24 +51,36 @@ public class MazeRushPuzzle : BasePuzzle
     private bool checkpointCollected;
     private bool gateOpen;
     private RectTransform playerIcon;
+    private Coroutine moveRoutine;
+    private string previousWallLayout;
+    private readonly List<MazeRushTile> moveHints=new(4);
 
     // ----------------------------------------------------------------- build
     protected override void BuildBoard()
     {
+        if (moveRoutine != null) StopCoroutine(moveRoutine);
+        moveRoutine = null;
         if (gridContainer != null)
         {
             for (int i = gridContainer.childCount - 1; i >= 0; i--)
-                Destroy(gridContainer.GetChild(i).gameObject);
+            {
+                var child = gridContainer.GetChild(i).gameObject;
+                child.SetActive(false);
+                Destroy(child);
+            }
         }
+        playerIcon = null;
+        moveHints.Clear();
 
         // Odd board size so cells (odd indices) are separated by wall columns.
-        int cells = Mathf.Clamp(3 + difficulty / 2, 3, 5);
+        int cells = difficulty >= 2 ? 5 : 4; // Ignore the legacy prefab gridSize override for this profile.
         boardSize = cells * 2 + 1;
         
         float containerSize = 1000f;
         if (gridContainer != null)
         {
-            containerSize = Mathf.Min(gridContainer.rect.width, gridContainer.rect.height) * 0.9f;
+            float authoredExtent = Mathf.Min(gridContainer.rect.width, gridContainer.rect.height);
+            if (authoredExtent > 100f) containerSize = authoredExtent * .96f;
         }
         spacing = containerSize / boardSize;
 
@@ -76,64 +89,9 @@ public class MazeRushPuzzle : BasePuzzle
         checkpointCollected = false;
         gateOpen = false;
 
-        for (int y = 0; y < boardSize; y++)
-            for (int x = 0; x < boardSize; x++)
-                maze[y, x] = WALL;
-
-        startPos = new Vector2Int(1, 1);
-        exitPos = new Vector2Int(boardSize - 2, boardSize - 2);
-
-        CarveMaze(startPos);
-
-        List<Vector2Int> path = SolvePath(startPos, exitPos);
-        if (path == null || path.Count < 4)
-        {
-            path = new List<Vector2Int>();
-            for (int i = 1; i < boardSize - 1; i++) { maze[1, i] = FLOOR; path.Add(new Vector2Int(i, 1)); }
-            for (int i = 1; i < boardSize - 1; i++) { maze[i, boardSize - 2] = FLOOR; path.Add(new Vector2Int(boardSize - 2, i)); }
-            startPos = path[0]; exitPos = path[path.Count - 1];
-        }
-
-        gatePos = path[path.Count - 2];
-        int cpIndex = Mathf.Clamp(path.Count / 2, 1, path.Count - 3);
-        checkpointPos = path[cpIndex];
-
-        // Gather list of eligible floor tiles for Warp Portals
-        List<Vector2Int> eligibleFloors = new List<Vector2Int>();
-        for (int y = 1; y < boardSize - 1; y++)
-        {
-            for (int x = 1; x < boardSize - 1; x++)
-            {
-                Vector2Int pos = new Vector2Int(x, y);
-                if (maze[y, x] == FLOOR &&
-                    pos != startPos &&
-                    pos != exitPos &&
-                    pos != gatePos &&
-                    pos != checkpointPos)
-                {
-                    eligibleFloors.Add(pos);
-                }
-            }
-        }
-
-        portalAPos = new Vector2Int(-1, -1);
-        portalBPos = new Vector2Int(-1, -1);
         justTeleported = false;
-
-        List<Vector2Int> leftFloors = eligibleFloors.FindAll(p => p.x < boardSize / 2);
-        List<Vector2Int> rightFloors = eligibleFloors.FindAll(p => p.x > boardSize / 2);
-
-        if (leftFloors.Count > 0 && rightFloors.Count > 0)
-        {
-            portalAPos = leftFloors[rng.Next(leftFloors.Count)];
-            portalBPos = rightFloors[rng.Next(rightFloors.Count)];
-        }
-        else if (eligibleFloors.Count >= 2)
-        {
-            portalAPos = eligibleFloors[0];
-            portalBPos = eligibleFloors[eligibleFloors.Count - 1];
-        }
-
+        GenerateLayout();
+        previousWallLayout = WallLayoutKey(maze);
         float center = (boardSize - 1) * spacing / 2f;
         for (int y = 0; y < boardSize; y++)
         {
@@ -146,7 +104,7 @@ public class MazeRushPuzzle : BasePuzzle
 
                 MazeRushTile tile = go.GetComponent<MazeRushTile>();
                 Vector2Int gp = new Vector2Int(x, y);
-                tile.SetFrames(wallFrames, floorFrames, startFrames, exitFrames, checkpointFrames, playerFrames);
+                tile.SetFrames(wallFrames, floorFrames, startFrames, exitFrames, checkpointFrames, playerFrames, portalFrames);
                 tile.Init(x, y);
                 tile.SetWall(maze[y, x] == WALL);
                 tile.SetStart(gp == startPos);
@@ -162,9 +120,114 @@ public class MazeRushPuzzle : BasePuzzle
 
         playerPos = startPos;
         CreatePlayerIcon();
-        RefreshPlayer();
+        RefreshMoveHints();
         UpdateBeacon();
         UpdateCheckpointText();
+    }
+
+    private void GenerateLayout()
+    {
+        var absent = new Vector2Int(-1, -1);
+        int[,] bestMaze = null;
+        Vector2Int bestStart = absent, bestExit = absent, bestGate = absent, bestKey = absent, bestA = absent, bestB = absent;
+        int bestPenalty = int.MaxValue;
+        int minRoute = boardSize == 9 ? 18 : difficulty == 2 ? 24 : difficulty == 3 ? 26 : 28;
+        int maxRoute = boardSize == 9 ? 28 : difficulty == 2 ? 33 : difficulty == 3 ? 35 : 37;
+        int target = (minRoute + maxRoute) / 2;
+
+        // Retain the closest valid maze if the preferred length isn't sampled.
+        for (int attempt = 0; attempt < 24; attempt++)
+        {
+            maze = new int[boardSize, boardSize];
+            for (int y = 0; y < boardSize; y++)
+                for (int x = 0; x < boardSize; x++)
+                    maze[y, x] = WALL;
+
+            int opposite = boardSize - 2;
+            startPos = new Vector2Int(rng.Next(2) == 0 ? 1 : opposite, rng.Next(2) == 0 ? 1 : opposite);
+            exitPos = new Vector2Int(opposite + 1 - startPos.x, opposite + 1 - startPos.y);
+            CarveMaze(startPos);
+            if (WallLayoutKey(maze) == previousWallLayout && attempt < 23) continue;
+            List<Vector2Int> exitRoute = SolvePath(startPos, exitPos);
+            gatePos = exitRoute[exitRoute.Count - 2];
+
+            var route = new HashSet<Vector2Int>(exitRoute);
+            var branchKeys = new List<Vector2Int>();
+            for (int y = 1; y < boardSize - 1; y += 2)
+                for (int x = 1; x < boardSize - 1; x += 2)
+                {
+                    var p = new Vector2Int(x, y);
+                    if (route.Contains(p)) continue;
+                    int passages = 0;
+                    foreach (var d in Dirs)
+                        if (maze[y + d.y, x + d.x] == FLOOR) passages++;
+                    if (passages == 1) branchKeys.Add(p);
+                }
+            if (branchKeys.Count == 0) continue;
+            checkpointPos = branchKeys[rng.Next(branchKeys.Count)];
+
+            var leftFloors = new List<Vector2Int>();
+            var rightFloors = new List<Vector2Int>();
+            var eligible = new List<Vector2Int>();
+            for (int y = 1; y < boardSize - 1; y++)
+                for (int x = 1; x < boardSize - 1; x++)
+                {
+                    var p = new Vector2Int(x, y);
+                    if (maze[y, x] != FLOOR || p == startPos || p == exitPos || p == gatePos || p == checkpointPos) continue;
+                    eligible.Add(p);
+                    if (x < boardSize / 2) leftFloors.Add(p);
+                    if (x > boardSize / 2) rightFloors.Add(p);
+                }
+
+            for (int pick = 0; pick < 20; pick++)
+            {
+                if (pick == 19 || eligible.Count < 2) portalAPos = portalBPos = absent;
+                else
+                {
+                    bool cross = pick < 14 && leftFloors.Count > 0 && rightFloors.Count > 0;
+                    var aPool = cross ? leftFloors : eligible;
+                    var bPool = cross ? rightFloors : eligible;
+                    portalAPos = aPool[rng.Next(aPool.Count)];
+                    portalBPos = bPool[rng.Next(bPool.Count)];
+                    if (portalAPos == portalBPos ||
+                        Mathf.Abs(portalAPos.x - portalBPos.x) + Mathf.Abs(portalAPos.y - portalBPos.y) < 4)
+                        continue;
+                }
+                int moves = ShortestKeyRoute();
+                if (moves < 0) continue;
+                if (moves >= minRoute && moves <= maxRoute && portalAPos != absent) return;
+                int penalty = Mathf.Abs(moves - target) + (portalAPos == absent ? 5 : 0);
+                if (penalty >= bestPenalty) continue;
+                bestPenalty = penalty;
+                bestMaze = maze;
+                bestStart = startPos; bestExit = exitPos; bestGate = gatePos; bestKey = checkpointPos;
+                bestA = portalAPos; bestB = portalBPos;
+            }
+        }
+        if (bestMaze != null)
+        {
+            maze = bestMaze;
+            startPos = bestStart; exitPos = bestExit; gatePos = bestGate; checkpointPos = bestKey;
+            portalAPos = bestA; portalBPos = bestB;
+            return;
+        }
+
+        // Extremely rare backtracker output with no side branches: the last
+        // carved route is still connected, so keep its guaranteed on-route key.
+        var path = SolvePath(startPos, exitPos);
+        if (path == null || path.Count < 4)
+            throw new System.InvalidOperationException("Maze generator produced a disconnected exit.");
+        gatePos = path[path.Count - 2];
+        checkpointPos = path[Mathf.Clamp(path.Count / 2, 1, path.Count - 3)];
+        portalAPos = portalBPos = absent;
+    }
+
+    private static string WallLayoutKey(int[,] layout)
+    {
+        var key = new char[layout.Length];
+        int i = 0;
+        foreach (int cell in layout) key[i++] = cell == WALL ? '#' : '.';
+        return new string(key);
     }
 
     private void CreatePlayerIcon()
@@ -177,6 +240,8 @@ public class MazeRushPuzzle : BasePuzzle
         playerIcon.sizeDelta = new Vector2(spacing * 0.8f, spacing * 0.8f);
         
         Image img = go.GetComponent<Image>();
+        img.raycastTarget = false;
+        img.preserveAspect = true;
         img.color = new Color(0.3f, 0.95f, 1f, 1f);
         if (playerFrames != null && playerFrames.Length > 0)
         {
@@ -251,7 +316,7 @@ public class MazeRushPuzzle : BasePuzzle
 
     private void HandleTileClicked(MazeRushTile tile)
     {
-        if (!CanAcceptInput()) return;
+        if (!CanAcceptInput() || moveRoutine != null) return;
         if (tile == null) return;
 
         Vector2Int gp = new Vector2Int(tile.x, tile.y);
@@ -271,44 +336,10 @@ public class MazeRushPuzzle : BasePuzzle
 
     private void MoveTo(Vector2Int gp)
     {
-        playerPos = gp;
-
-        bool teleportedNow = false;
-        Vector2Int originalTarget = gp;
-
-        if (gp == portalAPos && !justTeleported)
-        {
-            playerPos = portalBPos;
-            teleportedNow = true;
-            justTeleported = true;
-        }
-        else if (gp == portalBPos && !justTeleported)
-        {
-            playerPos = portalAPos;
-            teleportedNow = true;
-            justTeleported = true;
-        }
-        else if (gp != portalAPos && gp != portalBPos)
-        {
-            justTeleported = false;
-        }
-
-        float center = (boardSize - 1) * spacing / 2f;
-        
-        if (playerIcon != null)
-        {
-            if (teleportedNow)
-            {
-                Vector2 midPos = new Vector2(originalTarget.x * spacing - center, -(originalTarget.y * spacing) + center);
-                Vector2 finalPos = new Vector2(playerPos.x * spacing - center, -(playerPos.y * spacing) + center);
-                StartCoroutine(WarpMoveSequence(playerIcon, midPos, finalPos));
-            }
-            else
-            {
-                Vector2 targetPos = new Vector2(playerPos.x * spacing - center, -(playerPos.y * spacing) + center);
-                StartCoroutine(SmoothMove(playerIcon, targetPos, 0.15f));
-            }
-        }
+        if (moveRoutine != null) return;
+        ClearMoveHints();
+        playerPos = ResolvePortal(gp, ref justTeleported);
+        bool warped = playerPos != gp;
 
         if (playerPos == checkpointPos && !checkpointCollected)
         {
@@ -318,12 +349,74 @@ public class MazeRushPuzzle : BasePuzzle
             if (tiles[gatePos.y, gatePos.x] != null) tiles[gatePos.y, gatePos.x].SetGate(true, false);
         }
 
-        RefreshPlayer();
         UpdateBeacon();
         UpdateCheckpointText();
 
-        if (playerPos == exitPos && checkpointCollected)
+        // Do not accept a new input (including a bot step) while the token
+        // is still moving. On the final tile, finish the visual arrival first.
+        if (playerIcon != null)
+            moveRoutine = StartCoroutine(AnimateMove(gp, playerPos, warped));
+        else if (playerPos == exitPos && checkpointCollected)
             Solve();
+        else RefreshMoveHints();
+    }
+
+    private Vector2 GridPoint(Vector2Int p)
+    {
+        float center = (boardSize - 1) * spacing / 2f;
+        return new Vector2(p.x * spacing - center, center - p.y * spacing);
+    }
+
+    private IEnumerator AnimateMove(Vector2Int entered, Vector2Int destination, bool warped)
+    {
+        if (warped) yield return WarpMoveSequence(playerIcon, GridPoint(entered), GridPoint(destination));
+        else yield return SmoothMove(playerIcon, GridPoint(destination), .13f);
+        moveRoutine = null;
+        if (destination == exitPos && checkpointCollected) Solve();
+        else if (CanAcceptInput()) RefreshMoveHints();
+    }
+
+    private Vector2Int ResolvePortal(Vector2Int entered, ref bool teleported)
+    {
+        if (!teleported && entered == portalAPos)
+        {
+            teleported = true;
+            return portalBPos;
+        }
+        if (!teleported && entered == portalBPos)
+        {
+            teleported = true;
+            return portalAPos;
+        }
+        if (entered != portalAPos && entered != portalBPos) teleported = false;
+        return entered;
+    }
+
+    private bool CanReachExitWithKey() => ShortestKeyRoute() >= 0;
+
+    private int ShortestKeyRoute()
+    {
+        var queue = new Queue<((Vector2Int pos, bool warp, bool key) state, int moves)>();
+        var visited = new HashSet<(Vector2Int pos, bool warp, bool key)>();
+        var initial = (startPos, false, false);
+        queue.Enqueue((initial, 0));
+        visited.Add(initial);
+        while (queue.Count > 0)
+        {
+            var (step, moves) = queue.Dequeue();
+            if (step.pos == exitPos && step.key) return moves;
+            foreach (var direction in Dirs)
+            {
+                var entered = step.pos + direction;
+                if (entered.x < 0 || entered.y < 0 || entered.x >= boardSize || entered.y >= boardSize ||
+                    maze[entered.y, entered.x] == WALL || (entered == gatePos && !step.key)) continue;
+                bool warp = step.warp;
+                var destination = ResolvePortal(entered, ref warp);
+                var next = (destination, warp, step.key || destination == checkpointPos);
+                if (visited.Add(next)) queue.Enqueue((next, moves + 1));
+            }
+        }
+        return -1;
     }
 
     private IEnumerator SmoothMove(RectTransform rt, Vector2 target, float duration)
@@ -345,7 +438,7 @@ public class MazeRushPuzzle : BasePuzzle
         if (rt == null) yield break;
 
         // 1. Smoothly slide onto the first portal
-        yield return StartCoroutine(SmoothMove(rt, midPos, 0.08f));
+        yield return SmoothMove(rt, midPos, 0.08f);
         if (rt == null) yield break;
 
         // 2. Shrink down to simulate warp hole entrance
@@ -382,17 +475,31 @@ public class MazeRushPuzzle : BasePuzzle
         return Mathf.Abs(a.x - b.x) + Mathf.Abs(a.y - b.y) == 1;
     }
 
-    private void RefreshPlayer()
+    private void ClearMoveHints()
     {
-        for (int y = 0; y < boardSize; y++)
-            for (int x = 0; x < boardSize; x++)
-                if (tiles[y, x] != null)
-                    tiles[y, x].SetPlayer(new Vector2Int(x, y) == playerPos);
+        foreach(var hint in moveHints) if(hint!=null)hint.ShowMoveHint(false);
+        moveHints.Clear();
+    }
+
+    private void RefreshMoveHints()
+    {
+        ClearMoveHints();
+        foreach(var direction in Dirs)
+        {
+            Vector2Int at=playerPos+direction;
+            if(!Passable(at) || tiles[at.y,at.x]==null)continue;
+            var hint=tiles[at.y,at.x];
+            hint.ShowMoveHint(true);moveHints.Add(hint);
+        }
     }
 
     private void UpdateBeacon()
     {
         if (beaconArrow == null) return;
+        // A sprite-less legacy Image was a spinning solid square, not an arrow.
+        if(beaconArrow.TryGetComponent<Image>(out var marker) && marker.sprite==null){
+            marker.enabled=false;return;
+        }
         Vector2Int goal = checkpointCollected ? exitPos : checkpointPos;
         Vector2 dir = new Vector2(goal.x - playerPos.x, -(goal.y - playerPos.y));
         if (dir.sqrMagnitude < 0.0001f)
@@ -412,7 +519,7 @@ public class MazeRushPuzzle : BasePuzzle
 
     public override void AutoSolveChunk()
     {
-        if (isSolved || isTimedOut) return;
+        if (!CanAcceptInput() || moveRoutine != null) return;
         Vector2Int target = checkpointCollected ? exitPos : checkpointPos;
         Vector2Int? step = BfsNextStep(playerPos, target);
         if (step.HasValue) MoveTo(step.Value);
@@ -438,26 +545,8 @@ public class MazeRushPuzzle : BasePuzzle
                 Vector2Int entered = node.position + direction;
                 if (!Passable(entered)) continue;
 
-                Vector2Int nextPosition = entered;
                 bool nextJustTeleported = node.justTeleported;
-
-                if (!node.justTeleported)
-                {
-                    if (entered == portalAPos)
-                    {
-                        nextPosition = portalBPos;
-                        nextJustTeleported = true;
-                    }
-                    else if (entered == portalBPos)
-                    {
-                        nextPosition = portalAPos;
-                        nextJustTeleported = true;
-                    }
-                }
-                else if (entered != portalAPos && entered != portalBPos)
-                {
-                    nextJustTeleported = false;
-                }
+                Vector2Int nextPosition = ResolvePortal(entered, ref nextJustTeleported);
 
                 int nextKey = PathStateKey(nextPosition, nextJustTeleported);
                 if (!visited.Add(nextKey)) continue;

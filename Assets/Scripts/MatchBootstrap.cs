@@ -25,6 +25,11 @@ public class MatchBootstrap : MonoBehaviour
     public GameObject ffaHudRoot;
     public GameObject bvbHudRoot;
 
+    [Header("Duel Arena")]
+    [SerializeField] private UnityEngine.UI.Image arenaBackdrop;
+    [SerializeField] private Sprite duelArenaBackdrop;
+    [SerializeField] private GameObject ffaArenaActors;
+
     [Header("Bot Tuning (BVB opponent)")]
     public float bvbBotInterval = 1.1f;
 
@@ -37,7 +42,6 @@ public class MatchBootstrap : MonoBehaviour
     private IEnumerator Start()
         {
             EnsureCanvas();
-            EnsureNetManager();
 
             GameState.Mode mode = GameState.Instance != null ? GameState.Instance.currentMode : GameState.Mode.FFA;
             if (mode == GameState.Mode.NONE) mode = GameState.Mode.FFA;
@@ -52,16 +56,17 @@ public class MatchBootstrap : MonoBehaviour
             if (ffaHudRoot != null) ffaHudRoot.SetActive(false);
             if (bvbHudRoot != null) bvbHudRoot.SetActive(false);
 
+            int seed = System.Environment.TickCount;
+            if (isBvb) ApplyDuelArena();
+
             // Build loading screen with player cards
             var loadingScreenGO = new GameObject("LoadingScreen", typeof(RectTransform));
             loadingScreenGO.transform.SetParent(canvas.transform, false);
             var loadingScreen = loadingScreenGO.AddComponent<LoadingScreen>();
         
             // Configure the loading screen
-            ConfigureLoadingScreen(loadingScreen, totalSlots, localSlot);
+            ConfigureLoadingScreen(loadingScreen, totalSlots, seed);
         
-            // Initial status - show timeout message
-            loadingScreen.RefreshStatusWithTimeout(1, totalSlots - 1, "Searching for opponents..."); // Start with local player
         
             MatchmakingResult mm = null;
 
@@ -70,17 +75,20 @@ public class MatchBootstrap : MonoBehaviour
             {
                 Debug.Log("[MatchBootstrap] Practice mode: skipping live matchmaking, using bots only");
                 mm = CreateBotFilledResult(totalSlots, localSlot);
-                loadingScreen.ShowMatchFound(mm.realPlayers, mm.botCount);
                 loadingScreen.ShowFromMatchmakingResult(mm, localSlot);
+                loadingScreen.RefreshStatusWithTimeout(mm.realPlayers, mm.botCount, "PRACTICE VS. BOTS");
             }
             else
             {
                 // CRITICAL FIX: Must yield return the IEnumerator, otherwise the coroutine never executes!
                 // The previous pattern of calling FindMatch without yield return caused matchmaking to never complete.
                 // This fix ensures the coroutine properly executes in WebGL builds.
+                EnsureNetManager();
+                loadingScreen.ShowSearching(localSlot);
                 yield return NetManager.Instance.FindMatch(totalSlots, localSlot, searchTimeout, result => 
                 {
                     mm = result;
+                    loadingScreen.ShowFromMatchmakingResult(result, localSlot);
                     loadingScreen.ShowMatchFound(result.realPlayers, result.botCount);
                 });
             
@@ -126,7 +134,11 @@ public class MatchBootstrap : MonoBehaviour
                 }
             }
 
-            yield return new WaitForSeconds(1.2f);
+            // Keep the full IDs visible first on loading, then show the same
+            // roster against the actual arena while the match is readied.
+            yield return new WaitForSecondsRealtime(1.25f);
+            loadingScreen.ShowArenaLobby(isPracticeMode, mm.realPlayers, mm.botCount);
+            yield return new WaitForSecondsRealtime(1.45f);
         
             // Clean up loading screen
             Object.Destroy(loadingScreenGO);
@@ -135,59 +147,14 @@ public class MatchBootstrap : MonoBehaviour
             if (ffaHudRoot != null) ffaHudRoot.SetActive(!isBvb);
             if (bvbHudRoot != null) bvbHudRoot.SetActive(isBvb);
 
-            int seed = System.Environment.TickCount;
-            if (isBvb) BootBrainVsBrain(seed, mm);
+            if (isBvb) BootBrainVsBrain(seed, mm, isPracticeMode, localSlot);
             else BootFFA(seed, mm);
         }
 
-    private void ConfigureLoadingScreen(LoadingScreen loadingScreen, int totalSlots, int localSlot)
+    private void ConfigureLoadingScreen(LoadingScreen loadingScreen, int totalSlots, int seed)
     {
-        // Create simple card prefab for loading display
-        var cardPrefab = CreateSimpleCardPrefab();
-        loadingScreen.playerCardPrefab = cardPrefab;
-        
-        // Set up container
-        var containerGO = new GameObject("CardContainer");
-        containerGO.transform.SetParent(loadingScreen.transform, false);
-        loadingScreen.cardContainer = containerGO.transform;
-        
-        // Set up text references
-        var mainTextGO = new GameObject("StatusMain");
-        mainTextGO.transform.SetParent(loadingScreen.transform, false);
-        mainTextGO.AddComponent<RectTransform>().anchoredPosition = new Vector2(0, 40);
-        loadingScreen.statusText = mainTextGO.AddComponent<TMPro.TextMeshProUGUI>();
-        loadingScreen.statusText.fontSize = 54;
-        loadingScreen.statusText.alignment = TMPro.TextAlignmentOptions.Center;
-        
-        var subTextGO = new GameObject("StatusSub");
-        subTextGO.transform.SetParent(loadingScreen.transform, false);
-        subTextGO.AddComponent<RectTransform>().anchoredPosition = new Vector2(0, -40);
-        loadingScreen.subText = subTextGO.AddComponent<TMPro.TextMeshProUGUI>();
-        loadingScreen.subText.fontSize = 32;
-        loadingScreen.subText.alignment = TMPro.TextAlignmentOptions.Center;
-    }
-
-    private GameObject CreateSimpleCardPrefab()
-    {
-        var go = new GameObject("PlayerCardPrefab");
-        var rt = go.AddComponent<RectTransform>();
-        rt.sizeDelta = new Vector2(150, 200);
-        
-        var bg = go.AddComponent<Image>();
-        bg.color = new Color(0.1f, 0.1f, 0.2f, 0.9f);
-        
-        var nameTextGO = new GameObject("NameText");
-        nameTextGO.transform.SetParent(go.transform, false);
-        nameTextGO.AddComponent<RectTransform>().anchorMin = new Vector2(0.5f, 1);
-        nameTextGO.AddComponent<RectTransform>().anchorMax = new Vector2(0.5f, 1);
-        nameTextGO.AddComponent<RectTransform>().anchoredPosition = new Vector2(0, -10);
-        nameTextGO.AddComponent<RectTransform>().sizeDelta = new Vector2(140, 40);
-        var nameText = nameTextGO.AddComponent<TMPro.TextMeshProUGUI>();
-        nameText.fontSize = 18;
-        nameText.alignment = TMPro.TextAlignmentOptions.Center;
-        nameText.color = Color.white;
-        
-        return go;
+        var hud = ffaHudRoot != null ? ffaHudRoot.GetComponentInChildren<FFAHudController>(true) : null;
+        loadingScreen.ConfigureRoster(hud != null ? hud.cardPrefab : null, totalSlots, seed);
     }
 
     // ---- 4-Player Ranked Free-For-All ----
@@ -199,33 +166,60 @@ public class MatchBootstrap : MonoBehaviour
         mgr.puzzlePrefabs = new List<GameObject>(overlayPrefabs);
         mgr.matchCanvas = canvas;
         mgr.bombPrefab = bombPrefab;
-        mgr.InitializeMatch(CreateTestPlayers(4, mm != null ? mm.humanSlots : null), seed, mm != null ? mm.humanSlots : null);
+        mgr.InitializeMatch(CreateRosterPlayers(4, mm), seed, mm?.humanSlots);
         Debug.Log("MatchBootstrap: started 4-Player Ranked FFA.");
     }
 
     // ---- Brain VS Brain (1v1) ----
 
-    private void BootBrainVsBrain(int seed, MatchmakingResult mm)
+    private void BootBrainVsBrain(int seed, MatchmakingResult mm, bool practice, int localSlot)
     {
+        ApplyDuelArena();
         var go = new GameObject("BrainVSBrainManager");
         var bvb = go.AddComponent<BrainVSBrainManager>();
-        bvb.realPlayers = mm != null ? mm.realPlayers : 1;
-        bvb.opponentIsBot = mm == null || mm.realPlayers < 2;
+        // A lobby count alone is not evidence of a live opponent. Practice
+        // always uses a bot, and empty/offline lobbies use the same bot path.
+        bool liveOpponent = HasLiveDuelOpponent(mm, practice, localSlot);
+        bvb.realPlayers = liveOpponent ? 2 : 1;
+        bvb.opponentIsBot = !liveOpponent;
         bvb.canvas = canvas;
         bvb.overlayPrefabs = new List<GameObject>(overlayPrefabs);
         bvb.InitializeMatch(seed);
+        if (bvbHudRoot != null) bvbHudRoot.transform.SetAsLastSibling();
         Debug.Log("MatchBootstrap: started Brain VS Brain.");
     }
+
+    private static bool HasLiveDuelOpponent(MatchmakingResult match, bool practice, int localSlot)
+    {
+        if (practice || match == null || !match.online || match.realPlayers < 2 || match.humanSlots == null)
+            return false;
+        int opponentSlot = localSlot == 0 ? 1 : 0;
+        return match.humanSlots.Contains(localSlot) && match.humanSlots.Contains(opponentSlot);
+    }
+
+    private void ApplyDuelArena()
+    {
+        if (ffaArenaActors != null) ffaArenaActors.SetActive(false);
+        if (arenaBackdrop == null || duelArenaBackdrop == null) return;
+        arenaBackdrop.sprite = duelArenaBackdrop;
+        arenaBackdrop.preserveAspect = true;
+        var rect = arenaBackdrop.rectTransform;
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.one;
+        rect.offsetMin = rect.offsetMax = Vector2.zero;
+    }
     
-    private List<Player> CreateTestPlayers(int count, List<int> humanSlots)
+    private List<Player> CreateRosterPlayers(int count, MatchmakingResult result)
     {
         var players = new List<Player>();
-        int localSlot = GameState.Instance != null ? GameState.Instance.localPlayerIndex : 0;
+        int localSlot = Mathf.Clamp(GameState.Instance != null ? GameState.Instance.localPlayerIndex : 0, 0, count-1);
         for (int i = 0; i < count; i++)
         {
-            bool isHuman = humanSlots == null || humanSlots.Contains(i);
-            var player = new Player(i, i == localSlot ? "YOU" : $"Player{i + 1}", i == localSlot);
-            player.isBot = !isHuman;
+            var entry = result?.players?.Find(info => info != null && info.slot == i);
+            bool local = i == localSlot;
+            bool human = local || (result?.humanSlots?.Contains(i) ?? false);
+            string tag = LoadingScreen.RosterTag(local, entry?.puzzleTag, i, human);
+            var player = new Player(i, tag, local) { isBot = !human };
             players.Add(player);
         }
         return players;

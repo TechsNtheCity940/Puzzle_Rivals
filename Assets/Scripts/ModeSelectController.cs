@@ -55,6 +55,12 @@ public class ModeSelectController : MonoBehaviour
             validationPopupRoot.SetActive(false);
         }
 
+        NeonMenuButton.Apply(profileButton, "profile");
+        NeonMenuButton.Apply(storeButton, "store");
+        NeonMenuButton.Apply(quitButton, "back");
+        NeonMenuButton.Apply(popupGoToProfileButton, "go-to-profile");
+        NeonMenuButton.Apply(popupCloseButton, "close");
+
         // Setup Button Listeners
         SetupButton(ffaButton, () => TryStartMatch(GameState.Mode.FFA));
         SetupButton(brainVsBrainButton, () => TryStartMatch(GameState.Mode.BVB));

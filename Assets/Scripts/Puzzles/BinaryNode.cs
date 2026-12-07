@@ -14,6 +14,7 @@ public class BinaryNode : MonoBehaviour, IPointerClickHandler
     public bool IsOn { get; private set; }
     
     public event Action<BinaryNode> OnToggled;
+    private Func<bool> canToggle;
     
     private Image _image;
     private UISpriteSheetAnimator _animator;
@@ -31,9 +32,12 @@ public class BinaryNode : MonoBehaviour, IPointerClickHandler
         }
     }
     
-    public void Init(int powerValue, Sprite offSprite, Sprite onSprite, Sprite[] solveFrames = null)
+    public void Init(int powerValue, Sprite offSprite, Sprite onSprite, Sprite[] solveFrames = null, Func<bool> canToggle = null)
     {
         _value = powerValue;
+        this.canToggle = canToggle;
+        var label = GetComponentInChildren<TMPro.TMP_Text>(true);
+        if (label != null) label.text = powerValue.ToString();
         IsOn = false;
         _offSprite = offSprite;
         _onSprite = onSprite;
@@ -46,24 +50,22 @@ public class BinaryNode : MonoBehaviour, IPointerClickHandler
             _animator = gameObject.GetComponent<UISpriteSheetAnimator>();
             if (_animator == null) _animator = gameObject.AddComponent<UISpriteSheetAnimator>();
             _animator.playOnEnable = false;
+            _animator.frames = solveFrames;
         }
     }
     
     public void Toggle()
     {
+        if (canToggle != null && !canToggle()) return;
         IsOn = !IsOn;
-        if (_animator != null && _animator.frames != null)
-        {
-            _animator.PlaySet(_animator.frames, 12f, false, () => 
-            {
-                Image.sprite = IsOn ? _onSprite : _offSprite;
-            });
-        }
+        UpdateVisualState();
+
         OnToggled?.Invoke(this);
     }
     
     public void ToggleManual(bool on)
     {
+        if (canToggle != null && !canToggle()) return;
         IsOn = on;
         UpdateVisualState();
         OnToggled?.Invoke(this);
@@ -71,7 +73,8 @@ public class BinaryNode : MonoBehaviour, IPointerClickHandler
     
     private void UpdateVisualState()
     {
-        if (_animator != null && _animator.frames != null)
+        Image.sprite = IsOn ? _onSprite : _offSprite;
+        if (_animator != null && _animator.frames != null && _animator.frames.Length > 0)
         {
             _animator.PlaySet(_animator.frames, 12f, false, () => 
             {

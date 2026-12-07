@@ -41,6 +41,12 @@ public class ProfileScreenController : MonoBehaviour
 
     private void Start()
     {
+        NeonMenuButton.Apply(frameTab, "tab-frame");
+        NeonMenuButton.Apply(nameplateTab, "tab-nameplate");
+        NeonMenuButton.Apply(bannerTab, "tab-banner");
+        NeonMenuButton.Apply(backgroundTab, "tab-background");
+        NeonMenuButton.Apply(backButton, "back");
+        NeonMenuButton.Apply(avatarTab, "tab-avatar");
         if (frameTab != null) frameTab.onClick.AddListener(() => SelectCategory(CosmeticCategory.Frame));
         if (nameplateTab != null) nameplateTab.onClick.AddListener(() => SelectCategory(CosmeticCategory.Nameplate));
         if (bannerTab != null) bannerTab.onClick.AddListener(() => SelectCategory(CosmeticCategory.Banner));
@@ -62,10 +68,17 @@ public class ProfileScreenController : MonoBehaviour
         RefreshHeader();
         RefreshPreview();
         SelectCategory(CosmeticCategory.Frame);
+        var profileCanvas = (backButton != null ? backButton.GetComponentInParent<Canvas>() : null)
+            ?? (bannerShowcase != null ? bannerShowcase.canvas : null) ?? GetComponentInParent<Canvas>();
+        if (profileCanvas != null) RivalNoticePanel.Attach(profileCanvas.transform as RectTransform, RivalNoticeSurface.Profile);
+#if !UNITY_WEBGL || UNITY_EDITOR || RIVALS_PRIVATE_ACCOUNT_PREVIEW
+        if (profileCanvas != null) RivalCloudProfilePanel.Attach(profileCanvas.transform as RectTransform, Back);
+#endif
     }
 
     private void OnNameChanged(string newName)
     {
+        if (RivalCloudAccount.SignedIn) return;
         if (string.IsNullOrWhiteSpace(newName)) return;
         var p = ProfileManager.Instance != null ? ProfileManager.Instance.currentProfile : null;
         if (p != null)
@@ -119,6 +132,7 @@ public class ProfileScreenController : MonoBehaviour
         var lo = lib.BuildLocalLoadout(p);
         previewCard.ApplyLoadout(lo);
         if (previewCard.nameText != null) previewCard.nameText.text = p.playerName;
+        if (previewCard.rankText != null) previewCard.rankText.text = $"LEVEL {p.level}";
         if (previewCard.solvedText != null) previewCard.solvedText.text = "";
     }
 
@@ -140,9 +154,7 @@ public class ProfileScreenController : MonoBehaviour
 
     private void SetTabActive(Button tab, bool active)
     {
-        if (tab == null) return;
-        var img = tab.GetComponent<Image>();
-        if (img != null) img.color = active ? new Color(0.1f, 0.5f, 0.6f) : new Color(0.18f, 0.18f, 0.22f);
+        NeonMenuButton.SetTabActive(tab, active);
     }
 
     private void BuildGrid()
@@ -180,6 +192,7 @@ public class ProfileScreenController : MonoBehaviour
 
     private void OnTileClicked(CosmeticTile tile)
     {
+        if (RivalCloudAccount.SignedIn) return;
         if (CosmeticInventory.TryEquip(tile.Category, tile.Item))
         {
             foreach (var t in tiles) UpdateTileState(t);

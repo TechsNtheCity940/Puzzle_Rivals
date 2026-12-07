@@ -28,7 +28,121 @@ public class LoadingScreen : MonoBehaviour
     public Color humanCardColor = new Color(0f, 0.9f, 1f);
     public Color botCardColor = new Color(0.5f, 0.5f, 0.5f);
 
-    private List<GameObject> _activeCards = new List<GameObject>();
+    private readonly List<GameObject> _activeCards = new List<GameObject>();
+    private readonly List<int> cardSlots = new List<int>();
+    private RectTransform rosterRegion;
+    private int rosterSize, rosterSeed;
+    private bool arenaLobby;
+    private Vector2 rosterRegionSize;
+
+    public void ConfigureRoster(PlayerCard prefab, int slots, int seed)
+    {
+        rosterSize = Mathf.Clamp(slots, 1, 4);
+        rosterSeed = seed;
+        if (prefab != null) playerCardPrefab = prefab.gameObject;
+        var root = (RectTransform)transform;
+        Span(root, Vector2.zero, Vector2.one);
+        background = gameObject.AddComponent<Image>();
+        background.color = new Color32(8, 8, 24, 239);
+        var cards = new GameObject("Rival ID roster", typeof(RectTransform));
+        rosterRegion = (RectTransform)cards.transform;
+        rosterRegion.SetParent(root, false);
+        Span(rosterRegion, new Vector2(.035f,.055f), new Vector2(.965f,.705f));
+        cardContainer = rosterRegion;
+        statusText = RosterLabel("Status", .805f, .925f, 69, true);
+        subText = RosterLabel("Roster count", .730f, .805f, 49, false);
+        RivalNoticePanel.Attach(root, RivalNoticeSurface.LobbyLoading);
+    }
+
+    static void Span(RectTransform r, Vector2 min, Vector2 max)
+    {
+        r.anchorMin = min; r.anchorMax = max;
+        r.offsetMin = r.offsetMax = Vector2.zero;
+    }
+
+    TextMeshProUGUI RosterLabel(string name,float bottom,float top,int max,bool bold)
+    {
+        var label = new GameObject(name, typeof(RectTransform), typeof(TextMeshProUGUI)).GetComponent<TextMeshProUGUI>();
+        label.transform.SetParent(transform,false);
+        Span(label.rectTransform,new Vector2(.12f,bottom),new Vector2(.88f,top));
+        label.alignment = TextAlignmentOptions.Center;
+        label.enableAutoSizing = true; label.fontSizeMin = 25; label.fontSizeMax = max; label.fontSize = max;
+        label.fontStyle = bold ? FontStyles.Bold : FontStyles.Normal;
+        label.color = new Color32(216,237,255,255);
+        label.richText = false; label.raycastTarget = false;
+        return label;
+    }
+
+    public void ShowSearching(int localSlot)
+    {
+        ClearCards();
+        CreatePlayerCard(new PlayerInfo(localSlot,true,null,true));
+        if (statusText != null) { statusText.text = "SEARCHING FOR RIVALS"; statusText.color = Color.cyan; }
+        if (subText != null) subText.text = "YOUR RIVAL ID";
+    }
+
+    public void ShowArenaLobby(bool practice, int humans, int bots)
+    {
+        arenaLobby = true;
+        if (background != null) background.color = new Color32(8, 8, 24, 115);
+        if (statusText != null) { statusText.text = practice ? "PRACTICE LOBBY" : "ARENA LOBBY"; statusText.color = Color.cyan; }
+        if (subText != null) subText.text = $"GET READY  /  {humans} PLAYER{(humans==1?"":"S")}  +  {bots} BOT{(bots==1?"":"S")}";
+        Relayout();
+    }
+
+    public static string RosterTag(bool local, string tag, int slot, bool human)
+    {
+        var profile = local && ProfileManager.Instance != null ? ProfileManager.Instance.currentProfile : null;
+        if (!string.IsNullOrWhiteSpace(profile?.playerName)) return profile.playerName;
+        if (!string.IsNullOrWhiteSpace(tag)) return tag;
+        return local ? "New Rival" : human ? $"Rival {slot+1}" : $"Bot {slot+1}";
+    }
+
+    public static CosmeticLoadout RosterLoadout(int seed,int slot,bool local,bool bot)
+    {
+        var lib = CosmeticLibrary.Instance;
+        if (lib == null) return default;
+        if (local) return lib.BuildLocalLoadout(ProfileManager.Instance != null ? ProfileManager.Instance.currentProfile : null);
+        // Matchmaking does not transmit equipped cosmetic IDs. Do not display
+        // invented unlocks for a real remote player; their card uses defaults.
+        if (!bot) return default;
+        var rng = new System.Random(unchecked(seed ^ (slot+1)*16777619));
+        var lo = lib.BuildRandomLoadout(rng);
+        if (lib.AvatarCount > 0) lo.avatar = lib.avatars[rng.Next(lib.AvatarCount)].sprite;
+        return lo;
+    }
+
+    private void LateUpdate()
+    {
+        if (rosterRegion != null && (rosterRegionSize - rosterRegion.rect.size).sqrMagnitude > 1f) Relayout();
+    }
+
+    private void Relayout()
+    {
+        if (rosterRegion == null) return;
+        rosterRegionSize = rosterRegion.rect.size;
+        bool pair = _activeCards.Count > 1;
+        bool grid = pair && rosterSize > 2;
+        bool singleColumn = pair && rosterRegionSize.x < rosterRegionSize.y * 1.05f;
+        float section = grid ? .44f : .84f;
+        float w = Mathf.Min(rosterRegionSize.x * (pair && !singleColumn ? (arenaLobby ? .43f : .462f) : .84f),
+            rosterRegionSize.y * (singleColumn && grid ? .225f : section) * 2f);
+        if (w < 1) return;
+        for (int i=0; i<_activeCards.Count; i++)
+        {
+            if (_activeCards[i] == null || _activeCards[i].transform is not RectTransform rt) continue;
+            int slot = cardSlots[i];
+            Vector2 a = !pair ? new Vector2(.5f,.54f) :
+                singleColumn ? new Vector2(.5f, grid ? .875f-slot*.25f : .75f-slot*.5f) :
+                new Vector2(slot%2==0 ? (arenaLobby?.235f:.253f) : (arenaLobby?.765f:.747f),
+                            grid ? (slot<2?.755f:.245f) : .53f);
+            rt.anchorMin = rt.anchorMax = a; rt.pivot = Vector2.one*.5f;
+            rt.anchoredPosition = Vector2.zero; rt.localScale = Vector3.one;
+            // All ID text has been authored on the prefab's 400-unit stage.
+            rt.sizeDelta = new Vector2(400,200);
+            rt.localScale = Vector3.one * (w/400f);
+        }
+    }
 
     /// <summary>
     /// Creates a 4-player FFA lobby. Searches for 3 other players, fills with bots if not found.
@@ -154,12 +268,11 @@ public class LoadingScreen : MonoBehaviour
         gameObject.SetActive(true);
         ClearCards();
 
-        foreach (var playerInfo in result.players)
-        {
-            CreatePlayerCard(playerInfo);
-        }
+        if (result == null) return;
+        foreach (var info in result.players.Where(p => p != null).OrderBy(p => p.slot))
+            CreatePlayerCard(new PlayerInfo(info.slot, info.isHuman, info.puzzleTag, info.slot == localSlot));
 
-        RefreshStatus(result.humanSlots.Count, result.aiSlots.Count);
+        RefreshStatus(result.realPlayers, result.botCount);
     }
 
     public void RefreshStatus(int realPlayerCount, int botCount)
@@ -220,10 +333,15 @@ public class LoadingScreen : MonoBehaviour
             if (card != null) Destroy(card);
         }
         _activeCards.Clear();
+        cardSlots.Clear();
     }
 
     private void CreatePlayerCard(int slot, bool isHuman, bool isLocal)
     {
+        if (rosterRegion != null) {
+            CreatePlayerCard(new PlayerInfo(slot, isHuman, isLocal ? null : (isHuman ? $"Rival {slot+1}" : GenerateBotPuzzleTag(slot)), isLocal));
+            return;
+        }
         if (playerCardPrefab == null || cardContainer == null) return;
 
         var cardObj = Instantiate(playerCardPrefab, cardContainer);
@@ -280,10 +398,13 @@ public class LoadingScreen : MonoBehaviour
     /// </summary>
     public void CreatePlayerCard(PlayerInfo info)
     {
-        if (playerCardPrefab == null || cardContainer == null) return;
-
-        var cardObj = Instantiate(playerCardPrefab, cardContainer);
+        if (info == null || cardContainer == null || (playerCardPrefab == null && rosterRegion == null)) return;
+        var cardObj = playerCardPrefab != null ? Instantiate(playerCardPrefab, cardContainer) :
+            new GameObject("Rival ID card", typeof(RectTransform), typeof(PlayerCard));
+        if (cardObj.transform.parent != cardContainer) cardObj.transform.SetParent(cardContainer, false);
+        cardObj.SetActive(true);
         var card = cardObj.GetComponent<PlayerCard>();
+        info = new PlayerInfo(info.slot, info.isHuman, RosterTag(info.isLocal, info.puzzleTag, info.slot, info.isHuman), info.isLocal);
 
         // Create player with puzzleTag
         var player = new Player(info.slot, info.puzzleTag, info.isLocal);
@@ -298,8 +419,18 @@ public class LoadingScreen : MonoBehaviour
         // Set card visuals using BindForLobby
         if (card != null)
         {
-            var defaultLoadout = new CosmeticLoadout(); // Uses defaults
-            card.BindForLobby(cardData, defaultLoadout);
+            card.BindForLobby(cardData, RosterLoadout(rosterSeed,info.slot,info.isLocal,!info.isHuman));
+            if (card.rankText != null) {
+                var profile = info.isLocal && ProfileManager.Instance != null ? ProfileManager.Instance.currentProfile : null;
+                card.rankText.text = profile != null ? $"LEVEL {profile.level}" : info.isHuman ? "RIVAL" : "BOT";
+            }
+            if (card.solvedText != null) card.solvedText.text = info.isLocal ? "LOCAL" : "";
+        }
+        else
+        {
+            var label = cardObj.transform.Find("NameText")?.GetComponent<TextMeshProUGUI>();
+            if (label != null) label.text = info.isLocal ? "YOU" :
+                (info.isHuman ? info.puzzleTag : info.puzzleTag + " (BOT)");
         }
 
         // Position the card
@@ -310,6 +441,8 @@ public class LoadingScreen : MonoBehaviour
         }
 
         _activeCards.Add(cardObj);
+        cardSlots.Add(info.slot);
+        Relayout();
     }
 
     public void AddSlotCard(int slot, bool isHuman, bool isLocal)
@@ -324,6 +457,8 @@ public class LoadingScreen : MonoBehaviour
         }
 
         _activeCards.Add(cardObj);
+        cardSlots.Add(slot);
+        Relayout();
     }
 
     /// <summary>

@@ -30,10 +30,10 @@ RectTransform:
   m_Children: []
   m_Father: {fileID: 3566509411357181492}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0, y: 0}
-  m_AnchorMax: {x: 1, y: 1}
-  m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: -80, y: -120}
+  m_AnchorMin: {x: 0.5, y: 0.5}
+  m_AnchorMax: {x: 0.5, y: 0.5}
+  m_AnchoredPosition: {x: -240, y: -240}
+  m_SizeDelta: {x: 100, y: 100}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!1 &9022437816757979526
 GameObject:
@@ -95,14 +95,14 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Image
   m_Material: {fileID: 0}
-  m_Color: {r: 1, g: 1, b: 1, a: 1}
+  m_Color: {r: 0, g: 0, b: 0, a: 0.8}
   m_RaycastTarget: 1
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   m_Maskable: 1
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_Sprite: {fileID: 21300000, guid: f74bfe2ea09b3264aa174a1a0d50ae63, type: 3}
+  m_Sprite: {fileID: 0}
   m_Type: 0
   m_PreserveAspect: 0
   m_FillCenter: 1
@@ -128,46 +128,8 @@ MonoBehaviour:
   puzzleTime: 30
   isSolved: 0
   isTimedOut: 0
-  inputEnabled: 1
-  allowAutomatedInput: 0
-  difficulty: 1
-  shakeDuration: 0.2
-  shakeMagnitude: 5
-  flashColor: {r: 1, g: 0, b: 0, a: 1}
-  flashDuration: 0.1
-  gridSize: 6
+  gridSize: 9
   mirrorPrefab: {fileID: 5078969085130178101, guid: 8a4f63c3630c41f4eab619a8b376f833, type: 3}
+  beamPrefab: {fileID: 5078969085130178101, guid: 8a4f63c3630c41f4eab619a8b376f833, type: 3}
   gridContainer: {fileID: 324967662535813487}
-  tileSpacing: 84
-  floorFrames:
-  - {fileID: 21300000, guid: e6d5dfa40ec03c74885d527462187882, type: 3}
-  mirrorFrames:
-  - {fileID: 21300000, guid: e82d99e886d2d1f43a42b6896d139366, type: 3}
-  emitterFrames:
-  - {fileID: -7228209819194220196, guid: 660ae2ed07baca544be6254b4d0dd519, type: 3}
-  - {fileID: -2352761823548430965, guid: 660ae2ed07baca544be6254b4d0dd519, type: 3}
-  - {fileID: -3138931141156097469, guid: 660ae2ed07baca544be6254b4d0dd519, type: 3}
-  - {fileID: 5147877936574654225, guid: 660ae2ed07baca544be6254b4d0dd519, type: 3}
-  receiverFrames:
-  - {fileID: 4559576718232422553, guid: 85746cacd038b404fa48e739d0ebe8d9, type: 3}
-  - {fileID: -255990065275955451, guid: 85746cacd038b404fa48e739d0ebe8d9, type: 3}
-  - {fileID: 3098099293110843197, guid: 85746cacd038b404fa48e739d0ebe8d9, type: 3}
-  - {fileID: 1958759072175706090, guid: 85746cacd038b404fa48e739d0ebe8d9, type: 3}
-  prismFrames:
-  - {fileID: 4387198725737959746, guid: b1d760c09cc12ff4f8264f52ee921ac3, type: 3}
-  - {fileID: -7453599173700430406, guid: b1d760c09cc12ff4f8264f52ee921ac3, type: 3}
-  - {fileID: -8259919897259406910, guid: b1d760c09cc12ff4f8264f52ee921ac3, type: 3}
-  - {fileID: -4622671784875907647, guid: b1d760c09cc12ff4f8264f52ee921ac3, type: 3}
-  activatorFrames:
-  - {fileID: 6658813466380376081, guid: 5813164b1df8c52409913f15c82a4802, type: 3}
-  - {fileID: -691102722265253320, guid: 5813164b1df8c52409913f15c82a4802, type: 3}
-  - {fileID: 5602606502331628330, guid: 5813164b1df8c52409913f15c82a4802, type: 3}
-  - {fileID: -1140491620111630671, guid: 5813164b1df8c52409913f15c82a4802, type: 3}
-  - {fileID: -8595867798336337349, guid: 5813164b1df8c52409913f15c82a4802, type: 3}
-  - {fileID: 2709499972426096358, guid: 5813164b1df8c52409913f15c82a4802, type: 3}
-  beamFrames:
-  - {fileID: 7414293380759803789, guid: 79219b811db5352459ac4f203562130f, type: 3}
-  - {fileID: -4868384414648982355, guid: 79219b811db5352459ac4f203562130f, type: 3}
-  - {fileID: 2094059609680779382, guid: 79219b811db5352459ac4f203562130f, type: 3}
-  - {fileID: -6206935288999946910, guid: 79219b811db5352459ac4f203562130f, type: 3}
-  beamSprite: {fileID: 21300000, guid: aee3e2a924fa61a458bd8c9e9050c0a8, type: 3}
+  tileSpacing: 60

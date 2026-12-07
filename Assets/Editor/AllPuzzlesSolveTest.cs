@@ -138,7 +138,11 @@ namespace Unity.AI.Assistant.Tests
 
                     if (puzzleObj != null)
                     {
+#if UNITY_6000_6_OR_NEWER
+                        int instanceId = puzzleObj.GetEntityId().GetHashCode();
+#else
                         int instanceId = puzzleObj.GetInstanceID();
+#endif
                         int lastLoggedId = SessionState.GetInt("AllPuzzlesSolveTest.LastPuzzleId", 0);
                         if (instanceId != lastLoggedId)
                         {

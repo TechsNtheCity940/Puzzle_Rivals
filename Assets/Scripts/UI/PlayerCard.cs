@@ -15,7 +15,7 @@ public class PlayerCard : MonoBehaviour
     public Image frame;            // ornate border art (transparent center)
     public Image emblem;           // rank emblem badge
     public Image nameplate;        // ornate bar behind the name
-    public Image banner;           // bottom banner strip
+    public Image banner;           // upper ID strip
 
     [Header("Text / State")]
     public TMP_Text nameText;      // player name
@@ -28,13 +28,22 @@ public class PlayerCard : MonoBehaviour
     [Header("Explosion FX")]
     public Image cardExplosionImage; // overlay on player card
 
+    private bool idBuilt;
     private Player boundPlayer;
     private Coroutine bombPulseRoutine;
 
     public Player BoundPlayer => boundPlayer;
 
+    private void EnsureId()
+    {
+        if (idBuilt) return;
+        idBuilt = true;
+        PlayerIdLayout.Build(this);
+    }
+
     private void Start()
     {
+        EnsureId();
         // Dynamically configure explosion image on card if missing
         if (cardExplosionImage == null)
         {
@@ -69,7 +78,7 @@ public class PlayerCard : MonoBehaviour
         }
 
         // Display rank if player has rank data
-        if (rankText != null)
+        if (player != null && rankText != null)
         {
             rankText.text = player.playerRank.GetDisplayString();
             rankText.gameObject.SetActive(true);
@@ -83,6 +92,7 @@ public class PlayerCard : MonoBehaviour
     /// </summary>
     public void Bind(PlayerCardData data)
     {
+        ApplyLoadout(default);
         if (data != null)
         {
             if (nameText != null)
@@ -148,12 +158,14 @@ public class PlayerCard : MonoBehaviour
     // so the card never blanks out.
     public void ApplyLoadout(CosmeticLoadout lo)
     {
-        SetSprite(backgroundCard, lo.background);
-        SetSprite(avatar, lo.avatar);
-        SetSprite(frame, lo.frame);
-        SetSprite(nameplate, lo.nameplate);
-        SetSprite(emblem, lo.emblem);
-        SetSprite(banner, lo.banner);
+        EnsureId();
+        var lib = CosmeticLibrary.Instance;
+        SetSprite(backgroundCard, lo.background ?? lib?.SpriteById(CosmeticCategory.BackgroundCard, 0));
+        SetSprite(avatar, lo.avatar ?? lib?.AvatarForId(0));
+        SetSprite(frame, lo.frame ?? lib?.SpriteById(CosmeticCategory.Frame, 0));
+        SetSprite(nameplate, lo.nameplate ?? lib?.SpriteById(CosmeticCategory.Nameplate, 0));
+        SetSprite(emblem, lo.emblem ?? lib?.EmblemForRank(0));
+        SetSprite(banner, lo.banner ?? lib?.SpriteById(CosmeticCategory.Banner, 0));
     }
 
     private void SetSprite(Image img, Sprite sprite)

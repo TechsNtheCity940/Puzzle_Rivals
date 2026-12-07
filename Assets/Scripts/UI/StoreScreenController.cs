@@ -33,6 +33,11 @@ public class StoreScreenController : MonoBehaviour
 
     private void Start()
     {
+        NeonMenuButton.Apply(frameTab, "tab-frame");
+        NeonMenuButton.Apply(nameplateTab, "tab-nameplate");
+        NeonMenuButton.Apply(bannerTab, "tab-banner");
+        NeonMenuButton.Apply(backgroundTab, "tab-background");
+        NeonMenuButton.Apply(backButton, "back");
         if (frameTab != null) frameTab.onClick.AddListener(() => SelectCategory(CosmeticCategory.Frame));
         if (nameplateTab != null) nameplateTab.onClick.AddListener(() => SelectCategory(CosmeticCategory.Nameplate));
         if (bannerTab != null) bannerTab.onClick.AddListener(() => SelectCategory(CosmeticCategory.Banner));
@@ -78,9 +83,7 @@ public class StoreScreenController : MonoBehaviour
 
     private void SetTabActive(Button tab, bool active)
     {
-        if (tab == null) return;
-        var img = tab.GetComponent<Image>();
-        if (img != null) img.color = active ? new Color(0.5f, 0.35f, 0.1f) : new Color(0.18f, 0.18f, 0.22f);
+        NeonMenuButton.SetTabActive(tab, active);
     }
 
     private void BuildGrid()

@@ -119,7 +119,7 @@ public class MirrorGroupManager
         var group = _plan.groups[groupIndex];
         foreach (var pos in group)
         {
-            _boardData.orient[pos.y, pos.x] = state;
+            _boardData.orient[pos.y, pos.x] = MirrorMazeGenerator.AtState(_plan,pos,state);
         }
         
         // Update visuals if requested
@@ -133,7 +133,7 @@ public class MirrorGroupManager
     /// Advances a group by one step toward its target state.
     /// Returns true if the group was advanced, false if already at target.
     /// </summary>
-    public bool AdvanceGroupTowardTarget(int groupIndex)
+    public bool AdvanceGroupTowardTarget(int groupIndex, bool updateVisuals = true)
     {
         if (groupIndex < 0 || groupIndex >= _plan.groups.Count) return false;
         
@@ -157,7 +157,7 @@ public class MirrorGroupManager
             nextState = (currentState - 1 + maxStates) % maxStates;
         }
         
-        SetGroupState(groupIndex, nextState);
+        SetGroupState(groupIndex, nextState, updateVisuals);
         return true;
     }
     
@@ -209,10 +209,7 @@ public class MirrorGroupManager
             {
                 angle = (state == MirrorMazeGenerator.BACKSLASH) ? 90f : 0f;
             }
-            else if (tile.type == MirrorMazeGenerator.PRISM || 
-                     tile.type == MirrorMazeGenerator.FILTER ||
-                     tile.type == MirrorMazeGenerator.ACTIVATOR ||
-                     tile.type == MirrorMazeGenerator.ENERGY_NODE)
+            else if (tile.type == MirrorMazeGenerator.PRISM)
             {
                 angle = state * 90f;
             }

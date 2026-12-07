@@ -40,7 +40,7 @@ RectTransform:
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
   m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: 760, y: 1000}
+  m_SizeDelta: {x: 800, y: 950}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!222 &1685321832493721851
 CanvasRenderer:
@@ -63,14 +63,14 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Image
   m_Material: {fileID: 0}
-  m_Color: {r: 1, g: 1, b: 1, a: 1}
+  m_Color: {r: 0, g: 0, b: 0, a: 0.9}
   m_RaycastTarget: 1
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   m_Maskable: 1
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_Sprite: {fileID: 21300000, guid: f74bfe2ea09b3264aa174a1a0d50ae63, type: 3}
+  m_Sprite: {fileID: 0}
   m_Type: 0
   m_PreserveAspect: 0
   m_FillCenter: 1
@@ -96,46 +96,12 @@ MonoBehaviour:
   puzzleTime: 30
   isSolved: 0
   isTimedOut: 0
-  inputEnabled: 1
-  allowAutomatedInput: 0
-  difficulty: 1
-  shakeDuration: 0.2
-  shakeMagnitude: 5
-  flashColor: {r: 1, g: 0, b: 0, a: 1}
-  flashDuration: 0.1
   gridSize: 17
   tilePrefab: {fileID: 4227782438971314847, guid: 64f9987596b8a3b4e8422bcaf9a1fc03, type: 3}
   gridContainer: {fileID: 5504260329372087824}
-  tileSpacing: 60
+  tileSpacing: 40
   beaconArrow: {fileID: 4308699943115673060}
   checkpointText: {fileID: 6120570499542591431}
-  wallFrames:
-  - {fileID: 21300000, guid: a061985aafb4bbb4aa858ec1bd6c8738, type: 3}
-  floorFrames:
-  - {fileID: 21300000, guid: 3018faea1699eb54f9bf2df96b7844c8, type: 3}
-  startFrames:
-  - {fileID: -1920065286759284071, guid: c77ebbd69fadea346a3cfa49b678faa2, type: 3}
-  exitFrames:
-  - {fileID: -1393084532504920101, guid: c77ebbd69fadea346a3cfa49b678faa2, type: 3}
-  checkpointFrames:
-  - {fileID: 8801901090656789288, guid: c77ebbd69fadea346a3cfa49b678faa2, type: 3}
-  playerFrames:
-  - {fileID: -5033132079509564526, guid: de69061e82e5594408633c973ba4460f, type: 3}
-  - {fileID: 7073431903106507140, guid: de69061e82e5594408633c973ba4460f, type: 3}
-  - {fileID: -3392410651526285080, guid: de69061e82e5594408633c973ba4460f, type: 3}
-  - {fileID: 7987804831955068453, guid: de69061e82e5594408633c973ba4460f, type: 3}
-  - {fileID: -227222015197797911, guid: de69061e82e5594408633c973ba4460f, type: 3}
-  - {fileID: -6178606819167284800, guid: de69061e82e5594408633c973ba4460f, type: 3}
-  - {fileID: 3635165978741052823, guid: de69061e82e5594408633c973ba4460f, type: 3}
-  - {fileID: 6185090519040438373, guid: de69061e82e5594408633c973ba4460f, type: 3}
-  - {fileID: -7147865454298717848, guid: de69061e82e5594408633c973ba4460f, type: 3}
-  - {fileID: -1376595179015512293, guid: de69061e82e5594408633c973ba4460f, type: 3}
-  - {fileID: -3707860524236204657, guid: de69061e82e5594408633c973ba4460f, type: 3}
-  - {fileID: 2791230552640590236, guid: de69061e82e5594408633c973ba4460f, type: 3}
-  - {fileID: -6639158556241384561, guid: de69061e82e5594408633c973ba4460f, type: 3}
-  - {fileID: -7920623923458235006, guid: de69061e82e5594408633c973ba4460f, type: 3}
-  - {fileID: 8381039841867929023, guid: de69061e82e5594408633c973ba4460f, type: 3}
-  - {fileID: 5942432137494829513, guid: de69061e82e5594408633c973ba4460f, type: 3}
 --- !u!1 &3234966990246208608
 GameObject:
   m_ObjectHideFlags: 0
@@ -170,8 +136,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 0, y: 360}
-  m_SizeDelta: {x: 700, y: 50}
+  m_AnchoredPosition: {x: 0, y: 380}
+  m_SizeDelta: {x: 100, y: 100}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!222 &2897757845376866410
 CanvasRenderer:
@@ -201,10 +167,10 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: FIND THE KEY TO OPEN THE GATE
+  m_text: 'CHECKPOINT: 0/3'
   m_isRightToLeft: 0
-  m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
-  m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
+  m_fontAsset: {fileID: 0}
+  m_sharedMaterial: {fileID: 0}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -228,8 +194,8 @@ MonoBehaviour:
   m_faceColor:
     serializedVersion: 2
     rgba: 4294967295
-  m_fontSize: 30
-  m_fontSizeBase: 30
+  m_fontSize: 24
+  m_fontSizeBase: 24
   m_fontWeight: 400
   m_enableAutoSizing: 0
   m_fontSizeMin: 0
@@ -251,13 +217,13 @@ MonoBehaviour:
   m_linkedTextComponent: {fileID: 0}
   parentLinkedComponent: {fileID: 0}
   m_enableKerning: 0
-  m_ActiveFontFeatures: 
+  m_ActiveFontFeatures: 00000000
   m_enableExtraPadding: 0
   checkPaddingRequired: 0
   m_isRichText: 1
   m_EmojiFallbackSupport: 1
   m_parseCtrlCharacters: 1
-  m_isOrthographic: 1
+  m_isOrthographic: 0
   m_isCullingEnabled: 0
   m_horizontalMapping: 0
   m_verticalMapping: 0
@@ -303,10 +269,10 @@ RectTransform:
   m_Children: []
   m_Father: {fileID: 1937125654152060960}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0, y: 0}
-  m_AnchorMax: {x: 1, y: 1}
-  m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: -200, y: -200}
+  m_AnchorMin: {x: 0.5, y: 0.5}
+  m_AnchorMax: {x: 0.5, y: 0.5}
+  m_AnchoredPosition: {x: -320, y: -320}
+  m_SizeDelta: {x: 100, y: 100}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!1 &8100305534608564184
 GameObject:
@@ -342,8 +308,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 0, y: 300}
-  m_SizeDelta: {x: 34, y: 64}
+  m_AnchoredPosition: {x: 0, y: 330}
+  m_SizeDelta: {x: 30, y: 60}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!222 &3596839670359364837
 CanvasRenderer:
@@ -417,8 +383,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 0, y: 430}
-  m_SizeDelta: {x: 700, y: 80}
+  m_AnchoredPosition: {x: 0, y: 420}
+  m_SizeDelta: {x: 100, y: 100}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!222 &1833117669228713038
 CanvasRenderer:
@@ -450,8 +416,8 @@ MonoBehaviour:
       m_Calls: []
   m_text: MAZE RUSH
   m_isRightToLeft: 0
-  m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
-  m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
+  m_fontAsset: {fileID: 0}
+  m_sharedMaterial: {fileID: 0}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -475,13 +441,13 @@ MonoBehaviour:
   m_faceColor:
     serializedVersion: 2
     rgba: 4294967295
-  m_fontSize: 52
-  m_fontSizeBase: 52
+  m_fontSize: 32
+  m_fontSizeBase: 32
   m_fontWeight: 400
   m_enableAutoSizing: 0
   m_fontSizeMin: 0
   m_fontSizeMax: 0
-  m_fontStyle: 1
+  m_fontStyle: 0
   m_HorizontalAlignment: 2
   m_VerticalAlignment: 512
   m_textAlignment: 65535
@@ -498,13 +464,13 @@ MonoBehaviour:
   m_linkedTextComponent: {fileID: 0}
   parentLinkedComponent: {fileID: 0}
   m_enableKerning: 0
-  m_ActiveFontFeatures: 
+  m_ActiveFontFeatures: 00000000
   m_enableExtraPadding: 0
   checkPaddingRequired: 0
   m_isRichText: 1
   m_EmojiFallbackSupport: 1
   m_parseCtrlCharacters: 1
-  m_isOrthographic: 1
+  m_isOrthographic: 0
   m_isCullingEnabled: 0
   m_horizontalMapping: 0
   m_verticalMapping: 0

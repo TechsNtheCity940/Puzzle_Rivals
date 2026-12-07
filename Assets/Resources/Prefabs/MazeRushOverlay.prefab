@@ -92,10 +92,14 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 52c50e6efd753a04f89026a572454bbf, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::MazeRushPuzzle
-  puzzleName: 
+  puzzleName: Maze Rush
   puzzleTime: 30
   isSolved: 0
   isTimedOut: 0
+  isPlayerControlled: 1
+  isInteractable: 1
+  isInverted: 0
+  freezeTimer: 0
   inputEnabled: 1
   allowAutomatedInput: 0
   difficulty: 1
@@ -116,26 +120,58 @@ MonoBehaviour:
   startFrames:
   - {fileID: -1920065286759284071, guid: c77ebbd69fadea346a3cfa49b678faa2, type: 3}
   exitFrames:
-  - {fileID: -1393084532504920101, guid: c77ebbd69fadea346a3cfa49b678faa2, type: 3}
+  - {fileID: 21300000, guid: 9381ceb50ca150941aa1a772541deeaf, type: 3}
+  - {fileID: 21300000, guid: 89c406df1013b654aba1d44a6eaed64a, type: 3}
+  - {fileID: 21300000, guid: 90a3e1590dd08394aa86e93e5a3cb969, type: 3}
+  - {fileID: 21300000, guid: fb87d0fb1f8728b4a9f30ea8c0a5c2cd, type: 3}
+  - {fileID: 21300000, guid: 5cda37feb8355bd41922767e001f0d25, type: 3}
+  - {fileID: 21300000, guid: e2430282d835e0647b0b95ee4bc5ab40, type: 3}
+  - {fileID: 21300000, guid: f933976aac76f9a439052c6bcd130a96, type: 3}
+  - {fileID: 21300000, guid: 3d2d2647f1cf97c44bd3136c928a5464, type: 3}
+  - {fileID: 21300000, guid: 18ffb360e9bab404db4753f714a7ac2f, type: 3}
+  - {fileID: 21300000, guid: 2af5c6207abf49d4ea42d3dea79fa54e, type: 3}
+  - {fileID: 21300000, guid: c26d573ee08492446abac425611155a5, type: 3}
+  - {fileID: 21300000, guid: 3ffdcda183f146149afb379e9ffbbfb9, type: 3}
+  - {fileID: 21300000, guid: d5114cfc28a645444b4258973e7f74e2, type: 3}
+  - {fileID: 21300000, guid: 77cd3ca86d697654ca2ea071a5640211, type: 3}
+  - {fileID: 21300000, guid: 02f8d77e7d3afbe45ae2a169cc9c4f6e, type: 3}
+  - {fileID: 21300000, guid: e265dba4d00ccd449bf828dafb86b2a9, type: 3}
+  portalFrames:
+  - {fileID: 21300000, guid: 0093432308b43134fa49f62b32dd75eb, type: 3}
+  - {fileID: 21300000, guid: 7284ef651620be342a87ad4b28a8e727, type: 3}
+  - {fileID: 21300000, guid: 4479a7719f69c5347a2e6b8992f326ce, type: 3}
+  - {fileID: 21300000, guid: 337a7a13ceeafbc49bf94747ed7f83d9, type: 3}
+  - {fileID: 21300000, guid: 8c6dcae77c931464193511c0202c32f4, type: 3}
+  - {fileID: 21300000, guid: 9ae762874fe4c4640abb1ff928ae5cd5, type: 3}
+  - {fileID: 21300000, guid: 379ce7e4a1d70e24f8b965addb728b34, type: 3}
+  - {fileID: 21300000, guid: 6c1d6bd0c3201cb499ea86419e53f1ab, type: 3}
+  - {fileID: 21300000, guid: 17b7ff986fcd5ac499d8d72f9e9f0ac0, type: 3}
+  - {fileID: 21300000, guid: c6a1662804a943442ad447439407f7d9, type: 3}
+  - {fileID: 21300000, guid: e03ca645b33bf0b4981e5f62e5fc13ff, type: 3}
+  - {fileID: 21300000, guid: eac4630d5aa57244080b9b30d5233a05, type: 3}
+  - {fileID: 21300000, guid: 80655b077da39734bbf65d6f99dd2fa8, type: 3}
+  - {fileID: 21300000, guid: 4ad3db226ab417041bf8c69571b1d736, type: 3}
+  - {fileID: 21300000, guid: ac0abb838109be7409766e3b9ad7f70c, type: 3}
+  - {fileID: 21300000, guid: 298311d4c909d51469c3c86d8f3102a4, type: 3}
   checkpointFrames:
   - {fileID: 8801901090656789288, guid: c77ebbd69fadea346a3cfa49b678faa2, type: 3}
   playerFrames:
-  - {fileID: -5033132079509564526, guid: de69061e82e5594408633c973ba4460f, type: 3}
-  - {fileID: 7073431903106507140, guid: de69061e82e5594408633c973ba4460f, type: 3}
-  - {fileID: -3392410651526285080, guid: de69061e82e5594408633c973ba4460f, type: 3}
-  - {fileID: 7987804831955068453, guid: de69061e82e5594408633c973ba4460f, type: 3}
-  - {fileID: -227222015197797911, guid: de69061e82e5594408633c973ba4460f, type: 3}
-  - {fileID: -6178606819167284800, guid: de69061e82e5594408633c973ba4460f, type: 3}
-  - {fileID: 3635165978741052823, guid: de69061e82e5594408633c973ba4460f, type: 3}
-  - {fileID: 6185090519040438373, guid: de69061e82e5594408633c973ba4460f, type: 3}
-  - {fileID: -7147865454298717848, guid: de69061e82e5594408633c973ba4460f, type: 3}
-  - {fileID: -1376595179015512293, guid: de69061e82e5594408633c973ba4460f, type: 3}
-  - {fileID: -3707860524236204657, guid: de69061e82e5594408633c973ba4460f, type: 3}
-  - {fileID: 2791230552640590236, guid: de69061e82e5594408633c973ba4460f, type: 3}
-  - {fileID: -6639158556241384561, guid: de69061e82e5594408633c973ba4460f, type: 3}
-  - {fileID: -7920623923458235006, guid: de69061e82e5594408633c973ba4460f, type: 3}
-  - {fileID: 8381039841867929023, guid: de69061e82e5594408633c973ba4460f, type: 3}
-  - {fileID: 5942432137494829513, guid: de69061e82e5594408633c973ba4460f, type: 3}
+  - {fileID: 21300000, guid: 40c9b19a89f709446abcff7bb60affae, type: 3}
+  - {fileID: 21300000, guid: 185199c049d6c1443ad32fe0016fb625, type: 3}
+  - {fileID: 21300000, guid: 419ca4c2e1cae54428daf06f192f7b1f, type: 3}
+  - {fileID: 21300000, guid: 4ea3493257224c74db818ad3a733809b, type: 3}
+  - {fileID: 21300000, guid: 632e7b93483f52e4988104fe781aab54, type: 3}
+  - {fileID: 21300000, guid: d258c499fc3b1684587e25b6c59bde3b, type: 3}
+  - {fileID: 21300000, guid: 51415562e21f6b746bd13d8f2f3c12a5, type: 3}
+  - {fileID: 21300000, guid: 422c5f4b1b0a080418bd2ef93d92bb2a, type: 3}
+  - {fileID: 21300000, guid: 364ee5ab3ec670f4d9d9f044d7bdc76f, type: 3}
+  - {fileID: 21300000, guid: fa6161c63205b05448d1e5cc1ed92487, type: 3}
+  - {fileID: 21300000, guid: cd415a051a5182b45af8de4455a69b77, type: 3}
+  - {fileID: 21300000, guid: f1fd6b81520e11749a2f64dc891e1300, type: 3}
+  - {fileID: 21300000, guid: 8e4a88e9c301f794fb94d96f7db3e1dc, type: 3}
+  - {fileID: 21300000, guid: 5d309fe955a44b84581507a1037528f2, type: 3}
+  - {fileID: 21300000, guid: f328c3a72e46c704ca516b21ffd14b3a, type: 3}
+  - {fileID: 21300000, guid: 2700e50a0575a7e4fb07ac6c3928fd4c, type: 3}
 --- !u!1 &3234966990246208608
 GameObject:
   m_ObjectHideFlags: 0

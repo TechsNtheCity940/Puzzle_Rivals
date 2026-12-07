@@ -16,19 +16,27 @@ public class ButtonMashingPuzzle : BasePuzzle
 
     private int _targetClicks;
     private int _currentClicks;
+    public int TargetClicks => _targetClicks;
+    public int CompletedClicks => _currentClicks;
+    private Coroutine pulse;
+    private Vector3 idleScale;
+    private bool capturedScale;
 
     protected override void BuildBoard()
     {
-        _targetClicks = rng.Next(minClicks + difficulty, maxClicks + difficulty * 2);
+        _targetClicks = ScoreGoalCurve.Mash(minClicks, maxClicks, difficulty, rng);
         _currentClicks = 0;
         UpdateUI();
 
         if (mainButton != null)
         {
-            mainButton.onClick.RemoveAllListeners();
+            if (!capturedScale) { idleScale=mainButton.transform.localScale;capturedScale=true; }
+            ResetFeedback();
+            mainButton.onClick.RemoveListener(OnButtonClick);
             mainButton.onClick.AddListener(OnButtonClick);
             
             // Set up animator if frames exist
+            if (mainButton.image == null) return;
             UISpriteSheetAnimator anim = mainButton.image.GetComponent<UISpriteSheetAnimator>();
             if (anim == null) anim = mainButton.image.gameObject.AddComponent<UISpriteSheetAnimator>();
             anim.loop = false;
@@ -46,10 +54,12 @@ public class ButtonMashingPuzzle : BasePuzzle
         UpdateUI();
 
         // Visual feedback: Scale pulse
-        StartCoroutine(PulseButton());
+        if(pulse!=null)StopCoroutine(pulse);
+        if(mainButton!=null)pulse=StartCoroutine(PulseButton());
 
         // Visual feedback: Sprite animation
-        UISpriteSheetAnimator anim = mainButton.image.GetComponent<UISpriteSheetAnimator>();
+        UISpriteSheetAnimator anim = mainButton!=null && mainButton.image!=null
+            ? mainButton.image.GetComponent<UISpriteSheetAnimator>() : null;
         if (anim != null && buttonFrames != null && buttonFrames.Length > 1)
         {
             anim.PlaySet(buttonFrames, 20f, false, () => {
@@ -67,9 +77,10 @@ public class ButtonMashingPuzzle : BasePuzzle
 
     private System.Collections.IEnumerator PulseButton()
     {
-        Vector3 startScale = Vector3.one;
-        Vector3 peakScale = Vector3.one * 1.2f;
-        float duration = 0.1f;
+        Vector3 startScale = mainButton.transform.localScale;
+        // Compress under the tap rather than expanding outside the play area.
+        Vector3 peakScale = idleScale * .94f;
+        float duration = 0.065f;
         float elapsed = 0;
 
         while (elapsed < duration)
@@ -83,10 +94,29 @@ public class ButtonMashingPuzzle : BasePuzzle
         while (elapsed < duration)
         {
             elapsed += Time.deltaTime;
-            mainButton.transform.localScale = Vector3.Lerp(peakScale, startScale, elapsed / duration);
+            mainButton.transform.localScale = Vector3.Lerp(peakScale, idleScale, elapsed / duration);
             yield return null;
         }
-        mainButton.transform.localScale = startScale;
+        mainButton.transform.localScale = idleScale;
+        pulse=null;
+    }
+
+    private void ResetFeedback()
+    {
+        if(pulse!=null){StopCoroutine(pulse);pulse=null;}
+        if(mainButton==null || !capturedScale)return;
+        mainButton.transform.localScale=idleScale;
+        var image=mainButton.image;
+        if(image==null)return;
+        var animator=image.GetComponent<UISpriteSheetAnimator>();
+        if(animator!=null)animator.Stop();
+        if(buttonFrames!=null && buttonFrames.Length>0)image.sprite=buttonFrames[0];
+    }
+
+    public override void StopPuzzle()
+    {
+        base.StopPuzzle();
+        ResetFeedback();
     }
 
     private void UpdateUI()

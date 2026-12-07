@@ -2,8 +2,8 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-// The 17 puzzle categories used by the ranked arena. Score Attack remains a
-// separate arena mode and is intentionally not part of this ranked rotation.
+// Puzzle categories used by the ranked and Practice FFA arena. Keep existing
+// enum indices stable when adding a mode.
 public enum RankedArenaPuzzleType
 {
     GridLogic,        // CollapseGridOverlay
@@ -21,8 +21,9 @@ public enum RankedArenaPuzzleType
     BinaryBurst,      // BinaryBurstOverlay
     SignalSync,       // SignalSyncOverlay
     HexPulse,         // HexPulseOverlay
-    NeonNudge,        // NeonNudgeOverlay
-    RuneTrace         // RuneTraceOverlay
+    NeonNudge,        // Balance Array uses the existing NeonNudgeOverlay slot.
+    RuneTrace,        // Cargo Lock uses the existing RuneTraceOverlay slot.
+    ScoreAttack       // ScoreAttackOverlay
 }
 
 // Static catalogue describing the available puzzle types and how each maps to
@@ -47,7 +48,8 @@ public static class RankedArena
         RankedArenaPuzzleType.SignalSync,
         RankedArenaPuzzleType.HexPulse,
         RankedArenaPuzzleType.NeonNudge,
-        RankedArenaPuzzleType.RuneTrace
+        RankedArenaPuzzleType.RuneTrace,
+        RankedArenaPuzzleType.ScoreAttack
     };
 
     // Fragment found in the overlay prefab name for each type.
@@ -72,6 +74,7 @@ public static class RankedArena
             case RankedArenaPuzzleType.HexPulse: return "Hex";
             case RankedArenaPuzzleType.NeonNudge: return "Nudge";
             case RankedArenaPuzzleType.RuneTrace: return "Rune";
+            case RankedArenaPuzzleType.ScoreAttack: return "ScoreAttack";
             default: return "";
         }
     }

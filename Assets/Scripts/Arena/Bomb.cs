@@ -19,6 +19,7 @@ public class Bomb : MonoBehaviour
     // Fuse properties
     private float maxFuseTime = 15f;
     private float fuseTimeRemaining = 15f;
+    private float fuseDisplayDuration;
     private bool isExploded = false;
 
     public SpriteRenderer spriteRenderer;
@@ -65,7 +66,8 @@ public class Bomb : MonoBehaviour
             if (fuseTimeRemaining <= 0f)
             {
                 fuseTimeRemaining = 0f;
-                Explode();
+                var match = FindAnyObjectByType<RankedMatchManager>();
+                if (match == null || !match.ResolveArenaFuseExpiry(this)) Explode();
                 return;
             }
         }
@@ -85,7 +87,12 @@ public class Bomb : MonoBehaviour
 
     public void ResetTimer(float speedMultiplier = 1.0f)
     {
-        fuseTimeRemaining = maxFuseTime / Mathf.Max(0.01f, speedMultiplier);
+        ResetToSeconds(maxFuseTime / Mathf.Max(0.01f, speedMultiplier));
+    }
+
+    public void ResetToSeconds(float seconds)
+    {
+        fuseTimeRemaining = fuseDisplayDuration = Mathf.Max(.01f, seconds);
         isExploded = false;
         if (spriteRenderer != null) spriteRenderer.enabled = true;
     }
@@ -163,6 +170,13 @@ public class Bomb : MonoBehaviour
     }
     
     // Fuse properties for HUD
-    public float CurrentFuseNormalized => (maxFuseTime > 0) ? Mathf.Clamp01(fuseTimeRemaining / maxFuseTime) : 0f;
+    public float CurrentFuseNormalized
+    {
+        get
+        {
+            float duration = fuseDisplayDuration > 0f ? fuseDisplayDuration : maxFuseTime;
+            return duration > 0f ? Mathf.Clamp01(fuseTimeRemaining / duration) : 0f;
+        }
+    }
     public float CurrentFuseRemaining => Mathf.Max(0f, fuseTimeRemaining);
 }

@@ -4,9 +4,8 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
-// Updated PipePulsePuzzle: A flow-based puzzle where tiles must be rotated to
-// connect an Emitter on the left to a Receiver on the right. Uses a port-based
-// connection system (Top, Right, Bottom, Left) and BFS to trace liquid flow.
+// Rotate the pipes to route water from IN to OUT. Weak pipes only reveal
+// themselves after water arrives; a burst never destroys the unique solution.
 public class PipePulsePuzzle : BasePuzzle
 {
     [Header("Pipe Pulse")]
@@ -44,27 +43,20 @@ public class PipePulsePuzzle : BasePuzzle
     private GridTile[,] grid;
     private int startRow;
     private int endRow;
+    private int[] tileRotations;
+    private List<Vector2Int> solutionPath;
     private int[] targetRotations; // Target rotations to ensure solvability
     private bool solvingSequence;
 
-    private RectTransform topReservoirMarker;
-    private RectTransform bottomReservoirMarker;
-    private bool topReservoirFilled;
-    private bool bottomReservoirFilled;
-    private bool topReservoirBonusClaimed;
-    private bool bottomReservoirBonusClaimed;
-    private int topReservoirCol;
-    private int bottomReservoirCol;
-
-    [Flags]
-    private enum Port { None = 0, Top = 1, Right = 2, Bottom = 4, Left = 8 }
+    public Sprite[] burstFrames;
 
     private void SetupTileAnimation(GridTile tile, bool isFilled)
     {
         // Set background plate
-        if (basePlateSprite != null) tile.Image.sprite = basePlateSprite;
+        if (basePlateSprite != null) { tile.Image.sprite = basePlateSprite; tile.Image.color = new Color(.56f,.64f,.72f); }
 
-        UnityEngine.UI.Image targetImg = tile.OverlayImage != null ? tile.OverlayImage : tile.Image;
+        Image targetImg = PipeArtwork(tile.transform, "PipeOverlay");
+        targetImg.raycastTarget = false;
         UISpriteSheetAnimator anim = targetImg.GetComponent<UISpriteSheetAnimator>();
         if (anim == null) anim = targetImg.gameObject.AddComponent<UISpriteSheetAnimator>();
 
@@ -75,7 +67,7 @@ public class PipePulsePuzzle : BasePuzzle
         // The Cross-Junction (type 3) and the Elbow (type 1) both need a second
         // overlay arm. Every other shape uses a single overlay.
         Transform t2 = tile.transform.Find("PipeOverlay2");
-        bool needsSecondArm = (tile.type == 3 || tile.type == 1);
+        bool needsSecondArm = (tile.type == 3 || tile.type == 2 || tile.type == 1);
         if (t2 != null && !needsSecondArm)
         {
             Destroy(t2.gameObject);
@@ -117,9 +109,22 @@ public class PipePulsePuzzle : BasePuzzle
                 ConfigureHalfArm(arm2, anim2, isFilled);
             }
         }
+        else if (tile.type == 2) // T-junction: live art follows left, right and top ports.
+        {
+            targetImg.type = UnityEngine.UI.Image.Type.Simple;
+            targetImg.rectTransform.localRotation = Quaternion.identity;
+            SetupAnimatorForType(anim, targetImg, 0, isFilled);
+            var arm = EnsureSecondArm(tile, ref t2, 90f);
+            if (arm != null)
+            {
+                var armAnim = arm.GetComponent<UISpriteSheetAnimator>();
+                if (armAnim == null) armAnim = arm.gameObject.AddComponent<UISpriteSheetAnimator>();
+                ConfigureHalfArm(arm, armAnim, isFilled);
+            }
+        }
         else
         {
-            // Straight (0) and T-Junction (2) render as a single full-size sprite.
+            // Straight pipe (2) render as a single full-size sprite.
             // Tile rotation orients the piece; the overlay stays at identity local
             // rotation so it follows the tile.
             targetImg.type = UnityEngine.UI.Image.Type.Simple;
@@ -147,16 +152,27 @@ public class PipePulsePuzzle : BasePuzzle
     // it the supplied local Z rotation. Returns its Image (or null if unavailable).
     private UnityEngine.UI.Image EnsureSecondArm(GridTile tile, ref Transform t2, float localZ)
     {
-        if (t2 == null && tile.OverlayImage != null)
-        {
-            GameObject go2 = Instantiate(tile.OverlayImage.gameObject, tile.transform);
-            go2.name = "PipeOverlay2";
-            t2 = go2.transform;
-        }
+        if (t2 == null) t2 = PipeArtwork(tile.transform, "PipeOverlay2").transform;
         if (t2 == null) return null;
         t2.localPosition = Vector3.zero;
         t2.localRotation = Quaternion.Euler(0f, 0f, localZ);
         return t2.GetComponent<UnityEngine.UI.Image>();
+    }
+
+    private Image PipeArtwork(Transform parent, string element)
+    {
+        Transform existing = parent.Find(element);
+        if (existing != null) return existing.GetComponent<Image>();
+        GameObject go = new GameObject(element, typeof(RectTransform), typeof(Image));
+        RectTransform rt = (RectTransform)go.transform;
+        rt.SetParent(parent, false);
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = Vector2.zero;
+        rt.offsetMax = Vector2.zero;
+        Image img = go.GetComponent<Image>();
+        img.raycastTarget = false;
+        return img;
     }
 
     private void SetupAnimatorForType(UISpriteSheetAnimator anim, UnityEngine.UI.Image targetImg, int shapeType, bool isFilled)
@@ -209,6 +225,7 @@ public class PipePulsePuzzle : BasePuzzle
         }
 
         receiverActive = false;
+        if(endMarker!=null&&endMarker.GetComponent<Image>() is Image idleReceiver)idleReceiver.color=Color.white;
         if (endMarker != null && receiverFrames != null && receiverFrames.Length > 0)
         {
             var img = endMarker.GetComponent<UnityEngine.UI.Image>();
@@ -223,532 +240,552 @@ public class PipePulsePuzzle : BasePuzzle
         }
     }
 
-    // Drives the receiver: when flow first reaches the end, play the fill animation
-    // once and hold on the full (last) frame.
+    // Receiver filling begins only after the visible sweep touches OUT.
     private void UpdateReceiver(bool reachedEnd)
     {
-        if (receiverFrames == null || receiverFrames.Length == 0 || endMarker == null) return;
-        var img = endMarker.GetComponent<UnityEngine.UI.Image>();
-        if (img == null) return;
-
-        if (reachedEnd && !receiverActive)
+        if(reachedEnd==receiverActive)return;
+        receiverActive=reachedEnd;
+        if(endMarker==null)return;
+        var img=endMarker.GetComponent<Image>();
+        if(img==null)return;
+        if(receiverFrames==null||receiverFrames.Length==0)
         {
-            receiverActive = true;
-            if (receiverAnim != null) receiverAnim.PlaySet(receiverFrames, receiverFps, false, () => {
-                // Animation complete - sprite is already at last frame
-            });
-            else img.sprite = receiverFrames[receiverFrames.Length - 1];
+            img.color=reachedEnd?winColor:Color.white;
+            return;
         }
-        else if (!reachedEnd && receiverActive)
+        if(reachedEnd)
         {
-            receiverActive = false;
-            if (receiverAnim != null) receiverAnim.Stop();
-            img.sprite = receiverFrames[0]; // back to empty
+            if(receiverAnim!=null)receiverAnim.PlaySet(receiverFrames,Mathf.Max(receiverFps,30f),false);
+            else img.sprite=receiverFrames[receiverFrames.Length-1];
+        }
+        else
+        {
+            if(receiverAnim!=null)receiverAnim.Stop();
+            img.sprite=receiverFrames[0];
         }
     }
 
     public RectTransform startMarker;
     public RectTransform endMarker;
 
+    private PipePulseLayout plan;
+    private bool[] damaged;
+    private float[] ruptureAxis;
+    private readonly List<int> feeding = new();
+    private readonly Dictionary<int,float> pressure = new();
+    private readonly List<int> readyToBurst = new();
+    private int wetCount;
+    private float nextWetAt, wetCadence;
+    private bool routedToOutflow;
+    private const float TurnTime = .115f;
+    private const float FlowSweep = .26f;
+    private const float BurstIgnition = .19f;
+    public int BurstCount { get; private set; }
+    public int WeakPipeCount => plan?.decoys.Count ?? 0;
+    public bool ReceiverFilling => receiverActive;
+    public bool IsPipeDamaged(int x,int y)=>grid!=null&&x>=0&&y>=0&&x<columns&&y<rows&&damaged[x+y*columns];
+
     protected override void BuildBoard()
     {
         ClearBoard();
-        grid = new GridTile[columns, rows];
-        targetRotations = new int[columns * rows];
-        solvingSequence = false;
-
-        startRow = rng.Next(0, rows);
-        endRow = rng.Next(0, rows);
-
-        topReservoirBonusClaimed = false;
-        bottomReservoirBonusClaimed = false;
-
-        // Reservoirs disabled: single-pipe (straight/elbow) tiles cannot form the
-        // 3-way junction a reservoir tap requires. -1 disables all reservoir logic.
-        topReservoirCol = -1;
-        bottomReservoirCol = -1;
-
-        if (reservoirSlider != null)
+        int tier=Mathf.Clamp(difficulty,1,4);
+        columns=tier>=3?8:tier==2?7:6;
+        rows=tier>=3?6:5;
+        plan=PipePulseLayout.Generate(columns,rows,tier>=3?4:3,OpeningTurnFloor,rng);
+        grid=new GridTile[columns,rows];
+        damaged=new bool[columns*rows];
+        ruptureAxis=new float[columns*rows];
+        solutionPath=new List<Vector2Int>(plan.path.Count);
+        foreach(int id in plan.path)solutionPath.Add(new Vector2Int(id%columns,id/columns));
+        tileRotations=new int[columns*rows];
+        targetRotations=new int[columns*rows];
+        for(int i=0;i<tileRotations.Length;i++)
         {
-            reservoirSlider.minValue = 0f;
-            reservoirSlider.maxValue = columns * rows;
-            reservoirSlider.value = 0;
+            tileRotations[i]=plan.opening[i]*90;
+            targetRotations[i]=plan.answer[i]*90;
         }
+        startRow=plan.source/columns;
+        endRow=plan.drain/columns;
+        solvingSequence=false;
+        BurstCount=0;
 
-        float originX = (columns - 1) * tileSpacing * 0.5f;
-        float originY = (rows - 1) * tileSpacing * 0.5f;
-
-        // Position markers. The source/receiver art is ~2:1, so size the markers
-        // wider than tall to avoid squashing.
-        Vector2 markerSize = new Vector2(tileSpacing * 1.0f, tileSpacing * 0.55f);
-        if (startMarker != null)
+        if(reservoirSlider!=null)
         {
-            startMarker.anchoredPosition = new Vector2(-originX - tileSpacing * 0.75f, originY - startRow * tileSpacing);
-            startMarker.sizeDelta = markerSize;
+            PrepareFlowMeter();
+            reservoirSlider.minValue=0;
+            reservoirSlider.maxValue=solutionPath.Count;
+            reservoirSlider.value=0;
         }
-        if (endMarker != null)
+        float originX=(columns-1)*tileSpacing*.5f, originY=(rows-1)*tileSpacing*.5f;
+        Vector2 markerSize=new(tileSpacing,tileSpacing*.55f);
+        if(startMarker!=null)
         {
-            endMarker.anchoredPosition = new Vector2(originX + tileSpacing * 0.75f, originY - endRow * tileSpacing);
-            endMarker.sizeDelta = markerSize;
+            startMarker.anchoredPosition=new Vector2(-originX-tileSpacing*.75f,originY-startRow*tileSpacing);
+            startMarker.sizeDelta=markerSize;
         }
-
+        if(endMarker!=null)
+        {
+            endMarker.anchoredPosition=new Vector2(originX+tileSpacing*.75f,originY-endRow*tileSpacing);
+            endMarker.sizeDelta=markerSize;
+        }
         SetupSourceReceiver();
 
-        // 1. Generate ONE solvable path from left to right. A single, non-self-
-        // intersecting path means every path tile needs exactly two ports
-        // (entry + exit) -> only straights and elbows are ever required.
-        List<Vector2Int> path1 = GeneratePath(startRow, endRow);
-
-        HashSet<Vector2Int> pathSet = new HashSet<Vector2Int>(path1);
-
-        // 2. Instantiate and configure tiles
-        if (pipePrefab != null && gridContainer != null)
+        if(pipePrefab==null||gridContainer==null)return;
+        for(int y=0;y<rows;y++)for(int x=0;x<columns;x++)
         {
-            for (int y = 0; y < rows; y++)
+            int id=x+y*columns;
+            var go=Instantiate(pipePrefab,gridContainer);
+            var rt=(RectTransform)go.transform;
+            rt.anchoredPosition=new Vector2(x*tileSpacing-originX,originY-y*tileSpacing);
+            rt.sizeDelta=new Vector2(tileSpacing,tileSpacing);
+            GridTile tile=go.GetComponent<GridTile>();
+            if(tile==null)continue;
+            tile.Init(x,y,plan.shapes[id]);
+            tile.transform.localRotation=Quaternion.Euler(0,0,tileRotations[id]);
+            grid[x,y]=tile;
+            tile.OnClicked+=OnPipeTileClicked;
+            SetupTileAnimation(tile,false);
+        }
+    }
+
+    public int OpeningTurnFloor => difficulty>=4?8:difficulty==3?6:difficulty==2?5:3;
+
+    // The planner proves a unique surviving route across all rotations, so the
+    // exact minimal turn count is the sum of the route pieces' independent costs.
+    public bool CanReachReceiverWithin(int budget)
+    {
+        if(plan==null||grid==null||grid[0,startRow]==null||grid[columns-1,endRow]==null)return false;
+        int cost=0;
+        foreach(int id in plan.path)
+        {
+            int target=PipePulseLayout.Ports(plan.shapes[id],plan.answer[id]);
+            for(int n=0;n<4;n++)
             {
-                for (int x = 0; x < columns; x++)
-                {
-                    GameObject go = Instantiate(pipePrefab, gridContainer);
-                    RectTransform rt = (RectTransform)go.transform;
-                    rt.anchoredPosition = new Vector2(x * tileSpacing - originX, originY - y * tileSpacing);
-                    rt.sizeDelta = new Vector2(tileSpacing, tileSpacing);
-
-                    GridTile tile = go.GetComponent<GridTile>();
-                    if (tile == null) continue;
-
-                    int shape = 0;
-                    int targetRot = 0;
-
-                    if (pathSet.Contains(new Vector2Int(x, y)))
-                    {
-                        Port requiredPorts = Port.None;
-
-                        if (path1.Contains(new Vector2Int(x, y)))
-                        {
-                            int idx = path1.FindIndex(p => p.x == x && p.y == y);
-                            Vector2Int prev = (idx == 0) ? new Vector2Int(-1, startRow) : path1[idx - 1];
-                            Vector2Int next = (idx == path1.Count - 1) ? new Vector2Int(columns, endRow) : path1[idx + 1];
-
-                            requiredPorts |= GetDirectionPort(prev.x - x, prev.y - y);
-                            requiredPorts |= GetDirectionPort(next.x - x, next.y - y);
-                        }
-
-                        shape = GetShapeForPorts(requiredPorts, out targetRot);
-                    }
-                    else
-                    {
-                        // Decoration tiles are single-pipe only: straight (0) or elbow (1).
-                        shape = rng.Next(0, 2);
-                        targetRot = rng.Next(0, 4) * 90;
-                    }
-
-                    tile.Init(x, y, shape);
-
-                    // Randomize starting rotation
-                    int currentRot;
-                    do { currentRot = rng.Next(0, 4) * 90; }
-                    while (currentRot == targetRot && pathSet.Count > 1);
-
-                    tile.SetRotation(currentRot);
-                    grid[x, y] = tile;
-                    targetRotations[x + y * columns] = targetRot;
-                    tile.OnClicked += (UITile t) => OnTileClicked((GridTile)t);
-
-                    SetupTileAnimation(tile, false);
-                }
+                if(PipePulseLayout.Ports(plan.shapes[id],tileRotations[id]/90+n)!=target)continue;
+                cost+=n;
+                break;
             }
         }
-
-        UpdateFlow(false);
+        return cost<=budget;
     }
+    public bool CanWinFromOpeningInOneTurn()=>CanReachReceiverWithin(1);
+
+
+    private void PrepareFlowMeter()
+    {
+        // The authored fill is a sibling of the slider, at an unrelated
+        // bottom anchor. Slider drives anchors relative to its actual parent,
+        // so even one powered pipe expands the board to that stray graphic.
+        var fill=reservoirSlider.fillRect;
+        var area=reservoirSlider.transform.Find("Fill Area") as RectTransform;
+        if(fill!=null && area!=null && fill.parent!=area)
+        {
+            reservoirSlider.fillRect=null;
+            fill.SetParent(area,false);
+            fill.anchorMin=Vector2.zero;fill.anchorMax=Vector2.up;
+            fill.offsetMin=fill.offsetMax=Vector2.zero;
+            reservoirSlider.fillRect=fill;
+        }
+        reservoirSlider.interactable=false;
+        foreach(var img in reservoirSlider.GetComponentsInChildren<Image>(true))
+            img.raycastTarget=false;
+        if(reservoirSlider.transform.Find("Background")?.GetComponent<Image>() is Image bar)
+            bar.color=new Color32(34,43,54,255);
+    }
+
+    private void OnPipeTileClicked(UITile tile)=>OnTileClicked(tile as GridTile);
 
     private void OnTileClicked(GridTile tile)
     {
-        if (!CanAcceptInput() || isSolved || solvingSequence) return;
-        
-        RotateTile(tile);
-        UpdateFlow(true);
+        if(tile==null||!CanAcceptInput()||solvingSequence||grid[tile.x,tile.y]!=tile)return;
+        int id=tile.x+tile.y*columns;
+        if(damaged[id]||pressure.ContainsKey(id))return;
+        tileRotations[id]=(tileRotations[id]+90)%360;
+        tile.SetRotation(tileRotations[id],TurnTime);
+        Reroute(id);
     }
 
-    private void RotateTile(GridTile tile)
-    {
-        float angle = tile.transform.localEulerAngles.z;
-        int currentRot = Mathf.RoundToInt(angle) % 360;
-        if (currentRot < 0) currentRot += 360;
-        tile.SetRotation((currentRot + 90) % 360);
-    }
+    private int PortMask(int id)=>PipePulseLayout.Ports(plan.shapes[id],tileRotations[id]/90);
+    private GridTile TileAt(int id)=>grid[id%columns,id/columns];
 
-    private void UpdateFlow(bool checkWin)
+    private void Reroute(int turned)
     {
-        var flowData = TraceFlow();
-        HashSet<GridTile> filled = flowData.filled;
-        
-        foreach (var tile in grid)
+        if(plan==null||isTimedOut)return;
+        var newFeed=new List<int>(columns*rows);
+        bool reachesOut=false;
+        int id=plan.source, inlet=3;
+        while(id>=0&&!damaged[id]&&TileAt(id)!=null&&!newFeed.Contains(id))
         {
-            if (tile == null) continue;
-            SetupTileAnimation(tile, filled.Contains(tile));
+            int mask=PortMask(id);
+            if((mask&(1<<inlet))==0)break;
+            newFeed.Add(id);
+            if(plan.faults[id])break; // unknown weak pipe can get wet, but never sends water through
+            int exit=PipePulseLayout.Other(mask,inlet);
+            if(id==plan.drain&&exit==1){reachesOut=true;break;}
+            id=plan.Neighbor(id,exit);
+            inlet=(exit+2)%4;
         }
 
-        UpdateReceiver(flowData.reachedEnd);
-
-        if (reservoirSlider != null) reservoirSlider.value = filled.Count;
-
-        // Check reservoir filling
-        topReservoirFilled = false;
-        bottomReservoirFilled = false;
-
-        if (grid != null && topReservoirCol >= 0 && topReservoirCol < columns)
+        int common=0;
+        while(common<feeding.Count&&common<newFeed.Count &&
+              feeding[common]==newFeed[common]&&feeding[common]!=turned)common++;
+        if(common==feeding.Count&&common==newFeed.Count&&reachesOut==routedToOutflow)return;
+        int retained=Math.Min(wetCount,common);
+        for(int i=retained;i<wetCount;i++)
         {
-            GridTile topTile = grid[topReservoirCol, 0];
-            if (topTile != null && filled.Contains(topTile))
+            int dry=feeding[i];
+            if(!damaged[dry]&&!pressure.ContainsKey(dry))SetupTileAnimation(TileAt(dry),false);
+        }
+        wetCount=retained;
+        feeding.Clear();
+        feeding.AddRange(newFeed);
+        routedToOutflow=reachesOut;
+        float delay=(turned>=0?TurnTime:0f);
+        nextWetAt=Time.time+delay;
+        wetCadence=FlowSweep/Mathf.Max(1,feeding.Count-wetCount);
+        if(!reachesOut)UpdateReceiver(false);
+        UpdateFlowMeter();
+
+        if(reachesOut&&!solvingSequence)
+        {
+            solvingSequence=true;
+            // Credit the legal final rotation now. The arena holds for the
+            // traveling water and receiver fill, without a last-second loss.
+            Solve();
+        }
+    }
+
+    protected override void Update()
+    {
+        base.Update();
+        if(plan==null||isTimedOut||(!isRunning&&!isSolved))return;
+        float now=Time.time;
+        while(wetCount<feeding.Count&&now>=nextWetAt)
+        {
+            int id=feeding[wetCount++];
+            SetupTileAnimation(TileAt(id),true);
+            nextWetAt+=wetCadence;
+            if(plan.faults[id]&&!damaged[id]&&!pressure.ContainsKey(id))
             {
-                if ((GetRotatedPorts(topTile) & Port.Top) != 0)
-                {
-                    topReservoirFilled = true;
-                }
+                // The atlas is vertical. Preserve the actual arrival axis
+                // even if the player redirects the parent while pressure builds.
+                int previous=wetCount>1?feeding[wetCount-2]:-1;
+                bool horizontal=previous<0||id/columns==previous/columns;
+                ruptureAxis[id]=(horizontal?90f:0f)-tileRotations[id];
+                pressure.Add(id,now+BurstIgnition);
             }
         }
+        if(routedToOutflow&&wetCount==feeding.Count&&feeding.Count>0)UpdateReceiver(true);
+        UpdateFlowMeter();
 
-        if (grid != null && bottomReservoirCol >= 0 && bottomReservoirCol < columns)
+        readyToBurst.Clear();
+        foreach(var p in pressure)if(now>=p.Value)readyToBurst.Add(p.Key);
+        foreach(int id in readyToBurst)
         {
-            GridTile bottomTile = grid[bottomReservoirCol, rows - 1];
-            if (bottomTile != null && filled.Contains(bottomTile))
-            {
-                if ((GetRotatedPorts(bottomTile) & Port.Bottom) != 0)
-                {
-                    bottomReservoirFilled = true;
-                }
-            }
-        }
-
-        if (topReservoirMarker != null)
-        {
-            UnityEngine.UI.Image img = topReservoirMarker.GetComponent<UnityEngine.UI.Image>();
-            if (img != null) img.color = topReservoirFilled ? flowColor : emptyColor;
-        }
-
-        if (bottomReservoirMarker != null)
-        {
-            UnityEngine.UI.Image img = bottomReservoirMarker.GetComponent<UnityEngine.UI.Image>();
-            if (img != null) img.color = bottomReservoirFilled ? flowColor : emptyColor;
-        }
-
-        // Apply bonus time once per round
-        if (topReservoirFilled && !topReservoirBonusClaimed)
-        {
-            topReservoirBonusClaimed = true;
-            timeRemaining = Mathf.Min(puzzleTime, timeRemaining + 5f);
-            Debug.Log("Top Reservoir Filled! +5 Seconds Bonus!");
-            StartCoroutine(PulseMarker(topReservoirMarker));
-        }
-
-        if (bottomReservoirFilled && !bottomReservoirBonusClaimed)
-        {
-            bottomReservoirBonusClaimed = true;
-            timeRemaining = Mathf.Min(puzzleTime, timeRemaining + 5f);
-            Debug.Log("Bottom Reservoir Filled! +5 Seconds Bonus!");
-            StartCoroutine(PulseMarker(bottomReservoirMarker));
-        }
-
-        if (checkWin && flowData.reachedEnd)
-        {
-            StartCoroutine(SolveSequence(flowData.path));
+            pressure.Remove(id);
+            damaged[id]=true;
+            BurstCount++;
+            ShowRupture(TileAt(id),ruptureAxis[id]);
+            Reroute(-1);
         }
     }
 
-    private struct FlowResult
+    private void UpdateFlowMeter()
     {
-        public HashSet<GridTile> filled;
-        public List<GridTile> path;
-        public bool reachedEnd;
+        if(reservoirSlider==null)return;
+        float value=receiverActive?reservoirSlider.maxValue:Mathf.Min(wetCount,reservoirSlider.maxValue-1);
+        if(!Mathf.Approximately(reservoirSlider.value,value))reservoirSlider.value=value;
     }
 
-    private FlowResult TraceFlow()
+    private void ShowRupture(GridTile tile,float sprayRotation)
     {
-        HashSet<GridTile> filled = new HashSet<GridTile>();
-        Queue<GridTile> queue = new Queue<GridTile>();
-        Dictionary<GridTile, GridTile> parentMap = new Dictionary<GridTile, GridTile>();
-
-        // Start from Emitter at (-1, startRow)
-        GridTile startNode = grid[0, startRow];
-        if (HasPort(startNode, Port.Left))
+        SetupTileAnimation(tile,false);
+        tile.Image.color=new Color32(56,43,43,255);
+        foreach(string name in new[]{"PipeOverlay","PipeOverlay2"})
         {
-            queue.Enqueue(startNode);
-            filled.Add(startNode);
-            parentMap[startNode] = null;
+            var part=tile.transform.Find(name);
+            if(part==null)continue;
+            var anim=part.GetComponent<UISpriteSheetAnimator>();
+            if(anim!=null)anim.Stop();
+            part.GetComponent<Image>().color=new Color32(102,75,66,255);
         }
 
-        GridTile endNode = null;
-
-        while (queue.Count > 0)
+        // Keep a high-contrast physical X on every permanently unusable pipe.
+        Image cap=PipeArtwork(tile.transform,"BrokenCoupling");
+        PlaceMarker(cap.rectTransform,Vector2.one*(tileSpacing*.46f),0);
+        cap.color=new Color32(36,22,21,250);
+        for(int i=0;i<2;i++)
         {
-            GridTile current = queue.Dequeue();
-            Port currentPorts = GetRotatedPorts(current);
-
-            // Check neighbors: Top, Right, Bottom, Left
-            CheckNeighbor(current, currentPorts, Port.Top, 0, -1, Port.Bottom, queue, filled, parentMap);
-            CheckNeighbor(current, currentPorts, Port.Right, 1, 0, Port.Left, queue, filled, parentMap);
-            CheckNeighbor(current, currentPorts, Port.Bottom, 0, 1, Port.Top, queue, filled, parentMap);
-            CheckNeighbor(current, currentPorts, Port.Left, -1, 0, Port.Right, queue, filled, parentMap);
-
-            // Check if this tile connects to the Receiver exit (on the right)
-            if (current.x == columns - 1 && current.y == endRow && (currentPorts & Port.Right) != 0)
-            {
-                endNode = current;
-            }
+            Image slash=PipeArtwork(cap.transform,"Fracture "+i);
+            PlaceMarker(slash.rectTransform,new Vector2(tileSpacing*.37f,tileSpacing*.068f), i==0?45:-45);
+            slash.color=new Color32(255,149,84,255);
         }
 
-        List<GridTile> path = new List<GridTile>();
-        if (endNode != null)
+        PlayErrorSound();
+        Image splash=PipeArtwork(tile.transform,"Burst Spray");
+        PlaceMarker(splash.rectTransform,Vector2.one*(tileSpacing*1.08f),sprayRotation);
+        splash.preserveAspect=true;
+        splash.color=Color.white;
+        if(burstFrames!=null&&burstFrames.Length>0)
         {
-            GridTile curr = endNode;
-            while (curr != null)
-            {
-                path.Add(curr);
-                curr = parentMap[curr];
-            }
-            path.Reverse();
+            var anim=splash.gameObject.AddComponent<UISpriteSheetAnimator>();
+            anim.PlaySet(burstFrames,25f,false,()=>{if(splash!=null)Destroy(splash.gameObject);});
         }
-
-        return new FlowResult { filled = filled, path = path, reachedEnd = endNode != null };
+        else StartCoroutine(RuptureFlash(splash));
     }
 
-    private void CheckNeighbor(GridTile current, Port currentPorts, Port outPort, int dx, int dy, Port inPort, Queue<GridTile> queue, HashSet<GridTile> filled, Dictionary<GridTile, GridTile> parentMap)
+    private static void PlaceMarker(RectTransform rect,Vector2 dimensions,float rotation)
     {
-        if ((currentPorts & outPort) == 0) return;
-
-        int nx = current.x + dx;
-        int ny = current.y + dy;
-
-        if (nx >= 0 && nx < columns && ny >= 0 && ny < rows)
-        {
-            GridTile neighbor = grid[nx, ny];
-            if (neighbor != null && !filled.Contains(neighbor))
-            {
-                if ((GetRotatedPorts(neighbor) & inPort) != 0)
-                {
-                    filled.Add(neighbor);
-                    parentMap[neighbor] = current;
-                    queue.Enqueue(neighbor);
-                }
-            }
-        }
+        rect.anchorMin=rect.anchorMax=new Vector2(.5f,.5f);
+        rect.anchoredPosition=Vector2.zero;
+        rect.sizeDelta=dimensions;
+        rect.localRotation=Quaternion.Euler(0,0,rotation);
     }
 
-    private Port GetRotatedPorts(GridTile tile)
+    private IEnumerator RuptureFlash(Image splash)
     {
-        float angle = tile.transform.localEulerAngles.z;
-        int rotation = Mathf.RoundToInt(angle) % 360;
-        if (rotation < 0) rotation += 360;
-        return GetRotatedPorts(tile.type, rotation);
-    }
-
-    private Port GetRotatedPorts(int shape, int rotation)
-    {
-        int basePorts = 0;
-        switch (shape)
+        for(float t=0;t<.24f&&splash!=null;t+=Time.deltaTime)
         {
-            case 0: basePorts = (int)(Port.Left | Port.Right); break; // Straight (Horizontal)
-            case 1: basePorts = (int)(Port.Top | Port.Right); break;  // Elbow
-            case 2: basePorts = (int)(Port.Left | Port.Right | Port.Top); break; // T-Junction / Pump Splitter (3-way)
-            case 3: basePorts = (int)(Port.Left | Port.Right | Port.Top | Port.Bottom); break; // Cross-Junction (4-way)
-            default: basePorts = 0; break;
+            splash.color=new Color(0.38f,.86f,1f,(1-t/.24f)*.65f);
+            splash.rectTransform.localScale=Vector3.one*(.28f+t*2.8f);
+            yield return null;
         }
-
-        // Positive rotation in Unity Z is CCW
-        int steps = ((rotation % 360 + 360) % 360) / 90;
-        for (int i = 0; i < steps; i++)
-        {
-            int next = 0;
-            if ((basePorts & (int)Port.Top) != 0) next |= (int)Port.Left;
-            if ((basePorts & (int)Port.Left) != 0) next |= (int)Port.Bottom;
-            if ((basePorts & (int)Port.Bottom) != 0) next |= (int)Port.Right;
-            if ((basePorts & (int)Port.Right) != 0) next |= (int)Port.Top;
-            basePorts = next;
-        }
-        return (Port)basePorts;
-    }
-
-    private bool HasPort(GridTile tile, Port port)
-    {
-        return (GetRotatedPorts(tile) & port) != 0;
-    }
-
-    private List<Vector2Int> GeneratePath(int startY, int endY)
-    {
-        List<Vector2Int> path = new List<Vector2Int>();
-        int curX = 0;
-        int curY = startY;
-        path.Add(new Vector2Int(curX, curY));
-
-        int guard = 0;
-        while (curX < columns - 1 && guard++ < 200)
-        {
-            int r = rng.Next(0, 5); // Bias towards moving right
-            int nextX = curX;
-            int nextY = curY;
-
-            if (r <= 2) nextX++; // Right
-            else if (r == 3 && curY > 0) nextY--; // Up
-            else if (r == 4 && curY < rows - 1) nextY++; // Down
-
-            Vector2Int pos = new Vector2Int(nextX, nextY);
-            if (!path.Contains(pos))
-            {
-                curX = nextX;
-                curY = nextY;
-                path.Add(pos);
-            }
-        }
-        
-        // Connect to endRow on the last column
-        guard = 0;
-        while (curY != endY && guard++ < 50)
-        {
-            curY += (endY > curY) ? 1 : -1;
-            Vector2Int pos = new Vector2Int(columns - 1, curY);
-            if (!path.Contains(pos)) path.Add(pos);
-        }
-
-        return path;
-    }
-
-    private Port GetDirectionPort(int dx, int dy)
-    {
-        if (dx == 0 && dy == -1) return Port.Top;
-        if (dx == 1 && dy == 0) return Port.Right;
-        if (dx == 0 && dy == 1) return Port.Bottom;
-        if (dx == -1 && dy == 0) return Port.Left;
-        return Port.None;
-    }
-
-    private int GetShapeForPorts(Port requiredPorts, out int rotation)
-    {
-        // 1. First search for an exact match
-        for (int shape = 0; shape < 4; shape++)
-        {
-            for (int r = 0; r < 360; r += 90)
-            {
-                if (GetRotatedPorts(shape, r) == requiredPorts)
-                {
-                    rotation = r;
-                    return shape;
-                }
-            }
-        }
-
-        // 2. If no exact match, find the shape that contains all required ports with minimal extra ports
-        for (int shape = 0; shape < 4; shape++)
-        {
-            for (int r = 0; r < 360; r += 90)
-            {
-                Port rp = GetRotatedPorts(shape, r);
-                if ((rp & requiredPorts) == requiredPorts)
-                {
-                    rotation = r;
-                    return shape;
-                }
-            }
-        }
-
-        // Fallback to straight horizontal
-        rotation = 0;
-        return 0;
-    }
-
-    private IEnumerator SolveSequence(List<GridTile> path)
-    {
-        solvingSequence = true;
-        foreach (var tile in path)
-        {
-            tile.SetColor(winColor);
-            yield return new WaitForSeconds(0.1f);
-        }
-        Solve();
+        if(splash!=null)Destroy(splash.gameObject);
     }
 
     public override void AutoSolveChunk()
     {
-        if (isSolved || solvingSequence) return;
-
-        for (int y = 0; y < rows; y++)
+        if(!CanAcceptInput()||solvingSequence||plan==null)return;
+        foreach(int id in plan.path)
         {
-            for (int x = 0; x < columns; x++)
-            {
-                GridTile tile = grid[x, y];
-                int target = targetRotations[x + y * columns];
-                int current = Mathf.RoundToInt(tile.transform.localEulerAngles.z) % 360;
-                if (current < 0) current += 360;
-                
-                if (((current % 360 + 360) % 360) != ((target % 360 + 360) % 360))
-                {
-                    RotateTile(tile);
-                    UpdateFlow(true);
-                    return;
-                }
-            }
+            GridTile tile=TileAt(id);
+            if(tile==null||PortMask(id)==PipePulseLayout.Ports(plan.shapes[id],plan.answer[id]))continue;
+            OnTileClicked(tile);
+            return;
         }
-    }
-
-    private Vector2 GridPosition(int x, int y)
-    {
-        float originX = (columns - 1) * tileSpacing / 2f;
-        float originY = (rows - 1) * tileSpacing / 2f;
-        return new Vector2(x * tileSpacing - originX, originY - y * tileSpacing);
+        Reroute(-1);
     }
 
     protected override void ClearBoard()
     {
-        if (grid != null)
-        {
-            foreach (var tile in grid)
-                if (tile != null) tile.OnClicked -= (UITile t) => OnTileClicked((GridTile)t);
-        }
-
-        if (gridContainer != null)
-        {
-            for (int i = gridContainer.childCount - 1; i >= 0; i--)
-                Destroy(gridContainer.GetChild(i).gameObject);
-        }
-
-        if (topReservoirMarker != null)
-        {
-            Destroy(topReservoirMarker.gameObject);
-            topReservoirMarker = null;
-        }
-        if (bottomReservoirMarker != null)
-        {
-            Destroy(bottomReservoirMarker.gameObject);
-            bottomReservoirMarker = null;
-        }
+        feeding.Clear();
+        pressure.Clear();
+        readyToBurst.Clear();
+        wetCount=0;
+        routedToOutflow=false;
+        if(grid!=null)
+            foreach(var tile in grid)
+                if(tile!=null)tile.OnClicked-=OnPipeTileClicked;
+        if(gridContainer!=null)
+            for(int i=gridContainer.childCount-1;i>=0;i--)
+            {
+                var child=gridContainer.GetChild(i).gameObject;
+                child.SetActive(false);
+                Destroy(child);
+            }
     }
 
-    private IEnumerator PulseMarker(RectTransform marker)
+
+
+    // Engine-free board planning and port tracing. Damage only removes cells
+    // outside the planted path, so no combination of bursts can burn the answer.
+    private sealed class PipePulseLayout
     {
-        if (marker == null) yield break;
-        Vector3 originalScale = marker.localScale;
-        Vector3 peakScale = originalScale * 1.4f;
-        float duration = 0.3f;
-        float half = duration * 0.5f;
-
-        float elapsed = 0f;
-        while (elapsed < half)
+        public readonly int w, h;
+        public readonly int[] shapes, answer, opening, nextOnPath;
+        public readonly bool[] faults;
+        public readonly List<int> path = new();
+        public readonly List<Decoy> decoys = new();
+        public int source, drain;
+        public struct Decoy { public int from, cell, turn, inlet; }
+        private PipePulseLayout(int w, int h)
         {
-            if (marker == null) yield break;
-            elapsed += Time.deltaTime;
-            marker.localScale = Vector3.Lerp(originalScale, peakScale, elapsed / half);
-            yield return null;
+            this.w=w; this.h=h;
+            shapes=new int[w*h]; answer=new int[w*h]; opening=new int[w*h];
+            nextOnPath=new int[w*h]; faults=new bool[w*h];
+            for (int i=0;i<nextOnPath.Length;i++) nextOnPath[i]=-1;
         }
-
-        elapsed = 0f;
-        while (elapsed < half)
+        public static int Ports(int shape, int quarter)
         {
-            if (marker == null) yield break;
-            elapsed += Time.deltaTime;
-            marker.localScale = Vector3.Lerp(peakScale, originalScale, elapsed / half);
-            yield return null;
+            int bits=shape==0 ? 10 : 3;
+            for(int t=0;t<(quarter&3);t++) bits=(bits>>1)|((bits&1)<<3);
+            return bits;
         }
-        if (marker != null) marker.localScale = originalScale;
+        public static int Other(int mask, int input)
+        {
+            int exits=mask&~(1<<input);
+            for(int d=0;d<4;d++) if((exits&(1<<d))!=0)return d;
+            return -1;
+        }
+        public static int Rotation(int shape, int inlet, int exit)
+        {
+            int expected=(1<<inlet)|(1<<exit);
+            for(int n=0;n<4;n++)if(Ports(shape,n)==expected)return n;
+            return -1;
+        }
+        public int Neighbor(int id, int d)
+        {
+            int x=id%w, y=id/w;
+            switch(d)
+            {
+                case 0: return y>0 ? id-w : -1;
+                case 1: return x<w-1 ? id+1 : -1;
+                case 2: return y<h-1 ? id+w : -1;
+                case 3: return x>0 ? id-1 : -1;
+                default:return -1;
+            }
+        }
+        private int Direction(int a,int b)
+        {
+            for(int d=0;d<4;d++) if(Neighbor(a,d)==b)return d;
+            throw new InvalidOperationException("Disconnected Pipe Pulse route");
+        }
+        private static void Shuffle<T>(IList<T> a,System.Random r)
+        {
+            for(int i=a.Count-1;i>0;i--)
+            {
+                int j=r.Next(i+1);
+                (a[i],a[j])=(a[j],a[i]);
+            }
+        }
+        public static PipePulseLayout Generate(int w,int h,int faultsWanted,int actionFloor,System.Random rng,bool fallbackOnly=false)
+        {
+            var laneSets=new List<int[]>();
+            for(int mask=1;mask<(1<<w);mask++)
+            {
+                if((mask&(mask<<1))!=0)continue; // the solution path must be an induced path
+                var lanes=new List<int>();
+                for(int x=0;x<w;x++)if((mask&(1<<x))!=0)lanes.Add(x);
+                if(lanes.Count==faultsWanted)laneSets.Add(lanes.ToArray());
+            }
+            for(int attempt=0;attempt<36&&!fallbackOnly;attempt++)
+            {
+                var lanes=laneSets[rng.Next(laneSets.Count)];
+                var heights=new int[lanes.Length+1];
+                heights[0]=rng.Next(h);
+                for(int j=1;j<heights.Length;j++)
+                {
+                    int next=rng.Next(h-1);
+                    heights[j]=next>=heights[j-1]?next+1:next;
+                }
+                var chosen=TryBuild(w,h,lanes,heights,faultsWanted,actionFloor,rng);
+                if(chosen!=null)return chosen;
+            }
+            // The row-monotone fallback has no straight off-route shortcut
+            // between answer cells. Every jog ends at an elbow with a reachable
+            // outside branch, regardless of monotone direction.
+            var guaranteedLanes=new int[faultsWanted];
+            for(int k=0;k<faultsWanted;k++) guaranteedLanes[k]=2*k+1;
+            var ys=new List<int>();
+            for(int y=0;y<h;y++)ys.Add(y);
+            Shuffle(ys,rng);
+            ys.RemoveRange(faultsWanted+1,ys.Count-faultsWanted-1);
+            ys.Sort();
+            if(rng.Next(2)==0)ys.Reverse();
+            return TryBuild(w,h,guaranteedLanes,ys.ToArray(),faultsWanted,actionFloor,rng)
+                ?? throw new InvalidOperationException("Pipe Pulse fallback invariant failed");
+        }
+        private static PipePulseLayout TryBuild(int w,int h,int[] lanes,int[] heights,int faultsWanted,int floor,System.Random r)
+        {
+            var b=new PipePulseLayout(w,h);
+            int y=heights[0], jog=0;
+            for(int x=0;x<w;x++)
+            {
+                b.path.Add(y*w+x);
+                if(jog>=lanes.Length||x!=lanes[jog])continue;
+                int goal=heights[++jog];
+                while(y!=goal)
+                {
+                    y+=Math.Sign(goal-y);
+                    b.path.Add(y*w+x);
+                }
+            }
+            b.source=b.path[0]; b.drain=b.path[b.path.Count-1];
+            var onPath=new HashSet<int>(b.path);
+            var candidates=new List<Decoy>();
+            var distinct=new HashSet<int>();
+            for(int i=0;i<b.path.Count;i++)
+            {
+                int at=b.path[i];
+                int inlet=i==0?3:b.Direction(at,b.path[i-1]);
+                int outlet=i==b.path.Count-1?1:b.Direction(at,b.path[i+1]);
+                b.nextOnPath[at]=outlet;
+                b.shapes[at]=(inlet+2)%4==outlet?0:1;
+                b.answer[at]=b.RotationFor(at,inlet,outlet);
+                for(int turn=0;turn<4;turn++)
+                {
+                    int mask=Ports(b.shapes[at],turn);
+                    int exit=Other(mask,inlet);
+                    if((mask&(1<<inlet))==0||exit==outlet)continue;
+                    int next=b.Neighbor(at,exit);
+                    if(next>=0&&!onPath.Contains(next)&&distinct.Add(next))
+                        candidates.Add(new Decoy { from=at, cell=next, turn=turn, inlet=(exit+2)%4 });
+                }
+            }
+            if(candidates.Count<faultsWanted)return null;
+            Shuffle(candidates,r);
+            b.decoys.AddRange(candidates.GetRange(0,faultsWanted));
+            foreach(var d in b.decoys) b.faults[d.cell]=true;
+            if(b.CanReachAlternate())return null;
+
+            // Add elbows to the false network when they don't open a second
+            // complete route. Hidden weak cells carry the same mix of art.
+            var decor=new List<int>();
+            for(int i=0;i<w*h;i++)if(!onPath.Contains(i))decor.Add(i);
+            Shuffle(decor,r);
+            foreach(int i in decor)
+            {
+                if(r.Next(4)==0)continue;
+                b.shapes[i]=1;
+                if(!b.faults[i]&&b.CanReachAlternate())b.shapes[i]=0;
+            }
+            for(int i=0;i<b.opening.Length;i++) b.opening[i]=r.Next(4);
+            foreach(int id in b.path)b.opening[id]=b.answer[id];
+
+            // Unique route => each wrong angle costs at least one tap. Keep
+            // clockwise steps bounded for shortened repeat timers and bots.
+            var mix=b.path.GetRange(1,b.path.Count-1);
+            Shuffle(mix,r);
+            for(int i=0;i<Math.Min(mix.Count,floor);i++)
+                b.opening[mix[i]]=(b.answer[mix[i]]+3)&3;
+            for(int turns=1;turns<=3;turns++)
+            {
+                int angle=(b.answer[b.source]-turns)&3;
+                if((Ports(b.shapes[b.source],angle)&8)==0){b.opening[b.source]=angle;break;}
+            }
+            return b;
+        }
+        public int RotationFor(int at,int input,int output)=>Rotation(shapes[at],input,output);
+
+        // Deliberately optimistic two-port graph: independently selecting a
+        // rotation on each visit can admit impossible loops, never hide a real
+        // alternative. Reject any board whose optimistic search reaches OUT
+        // after deviating once. A 2-port tile can't leak while on the safe route.
+        public bool CanReachAlternate()
+        {
+            var seen=new bool[w*h*8];
+            var queue=new Queue<(int id,int input,bool diverged)>();
+            queue.Enqueue((source,3,false));
+            while(queue.Count>0)
+            {
+                var (id,input,diverged)=queue.Dequeue();
+                int state=id*8+2*input+(diverged?1:0);
+                if(seen[state]||faults[id])continue;
+                seen[state]=true;
+                for(int turn=0;turn<4;turn++)
+                {
+                    int mask=Ports(shapes[id],turn);
+                    if((mask&(1<<input))==0)continue;
+                    int exit=Other(mask,input);
+                    bool changed=diverged||nextOnPath[id]!=exit;
+                    if(id==drain&&exit==1&&changed)return true;
+                    int next=Neighbor(id,exit);
+                    if(next>=0)queue.Enqueue((next,(exit+2)%4,changed));
+                }
+            }
+            return false;
+        }
     }
-}
 
+
+}

@@ -3,272 +3,296 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
-/// <summary>
-/// Handles beam tracing and animation for Mirror Maze.
-/// Pure beam logic separated from board generation.
-/// </summary>
+/// <summary>Draws the same optical result used for validation. A pulse moves across
+/// each whole span; the two prism outputs start together at the point of contact.</summary>
 public class MirrorBeamTracer : MonoBehaviour
 {
-    [Header("Beam Settings")]
-    public float beamStepDelay = 0.01f;
-    public float beamThickness = 12f;
-
-    [Header("Colors")]
-    public Color emitterColor = new Color(0f, 0.95f, 1f, 1f);
-    public Color receiverColor = new Color(1f, 0.75f, 0.20f, 1f);
-    public Color beamColor = new Color(0f, 0.95f, 1f, 0.9f);
-    public Color beamSolvedColor = new Color(0.2f, 1f, 0.4f, 1f);
-    public Color mirrorActiveColor = new Color(0f, 1f, 1f, 1f);
-
-    [Header("References")]
+    public float beamStepDelay=.035f;
+    public float beamThickness=9f;
     public Sprite beamSprite;
     public RectTransform beamContainer;
-
-    // Board reference (set by MirrorMazePuzzle)
     private MirrorMazePuzzle.BoardData _board;
-    private Coroutine _animateCoroutine;
+    public MirrorMazeGenerator.TraceResult LastTrace { get; private set; }
+    public bool RejectedReceiverColor { get; private set; }
+    public bool HasClosedShutter {get;private set;}
+    public int PoweredRelays {get;private set;}
+    public int ChargedPads {get;private set;}
+    public int PadTotal {get;private set;}
+    private const float FadeSeconds=.14f;
+    private const float ReceiverSettleSeconds=.095f;
+    private readonly Dictionary<(Vector2Int,Vector2Int,MirrorMazeGenerator.Band),VisualSpan> active=new();
+    private readonly Dictionary<(Vector2Int,Vector2Int,MirrorMazeGenerator.Band),VisualSpan> fading=new();
+    private readonly List<VisualSpan> visual=new();
+    private readonly List<(Vector2Int,Vector2Int,MirrorMazeGenerator.Band)> expired=new();
+    private float[] arrive=System.Array.Empty<float>();
+    private float travelTime;
+    private float fadeRemaining;
 
-    // State
-    private HashSet<GridTile> _triggered = new HashSet<GridTile>();
+    private sealed class VisualSpan
+    {
+        public MirrorMazeGenerator.Span span;
+        public RectTransform root;
+        public Image glow,core,pulse;
+        public Color tint;
+        public float length, progress, initial, begin, fade;
+    }
 
-    private static readonly Vector2Int[] DIRS = {
-        new Vector2Int(0, -1),
-        new Vector2Int(1, 0),
-        new Vector2Int(0, 1),
-        new Vector2Int(-1, 0),
-    };
+    private static (Vector2Int,Vector2Int,MirrorMazeGenerator.Band) Key(MirrorMazeGenerator.Span span)
+        => (span.from,span.to,span.band);
 
     public void Initialize(MirrorMazePuzzle.BoardData board)
     {
-        _board = board;
-        if (beamContainer == null)
-        {
-            var go = new GameObject("BeamLayer", typeof(RectTransform));
-            beamContainer = (RectTransform)go.transform;
-            beamContainer.SetParent(_board.gridContainer, false);
-            beamContainer.anchoredPosition = Vector2.zero;
-            beamContainer.localScale = Vector3.one;
-            beamContainer.SetAsLastSibling();
-        }
+        _board=board;
+        var go=new GameObject("Optical Beams",typeof(RectTransform));
+        beamContainer=(RectTransform)go.transform;
+        beamContainer.SetParent(board.gridContainer,false);
+        beamContainer.anchorMin=beamContainer.anchorMax=new Vector2(.5f,.5f);
+        beamContainer.sizeDelta=Vector2.zero;
+        beamContainer.anchoredPosition=Vector2.zero;
+        beamContainer.SetAsLastSibling();
     }
 
-    /// <summary>
-    /// Traces the beam once (static check) and returns all triggered endpoints.
-    /// </summary>
+    public static Color BandColor(MirrorMazeGenerator.Band band)=>band switch {
+        MirrorMazeGenerator.Band.Gold=>new Color32(255,202,82,255),
+        MirrorMazeGenerator.Band.Violet=>new Color32(202,143,255,255),
+        MirrorMazeGenerator.Band.Mint=>new Color32(121,255,173,255),
+        MirrorMazeGenerator.Band.Rose=>new Color32(255,127,175,255),
+        _=>new Color32(66,231,255,255)
+    };
+
     public HashSet<GridTile> TraceStatic()
     {
-        _triggered.Clear();
-        var heads = new List<BeamHead> { new BeamHead(_board.emitterPos, _board.emitDir, emitterColor) };
-        var visited = new HashSet<(Vector2Int, Vector2Int, Color)>();
+        var result=MirrorMazeGenerator.Trace(_board.plan,_board.orient);
+        var tiles=new HashSet<GridTile>();
+        foreach(var hit in result.hits)tiles.Add(_board.cellTiles[hit.Key.y,hit.Key.x]);
+        return tiles;
+    }
 
-        int limit = _board.boardSize * _board.boardSize * 4;
-        while (heads.Count > 0 && limit-- > 0)
+    private Color GoalColor(Vector2Int where)=>BandColor(_board.plan.spectra[where]);
+
+    // Reconcile by optical segment, not by previous global clock time. A ray
+    // which still takes the same path keeps the same object and lit distance.
+    // Only fresh rays wait for the optic to settle; they then depart in causal
+    // order from the redirect, splitter, unlocked gate or re-powered relay.
+    public float PrepareTrace(MirrorMazeGenerator.TraceResult trace,float settle)
+    {
+        var next=new Dictionary<(Vector2Int,Vector2Int,MirrorMazeGenerator.Band),VisualSpan>();
+        visual.Clear();
+        arrive=new float[trace.spans.Count];
+        travelTime=0f;
+        float speed=Mathf.Max(.015f,beamStepDelay);
+        for(int i=0;i<trace.spans.Count;i++)
         {
-            var nextHeads = new List<BeamHead>();
-            foreach (var h in heads)
+            var span=trace.spans[i];
+            var key=Key(span);
+            bool retained=active.TryGetValue(key,out var v);
+            if(!retained)
             {
-                var nextPos = h.pos + h.dir;
-                if (!InBounds(nextPos)) continue;
-                if (visited.Contains((nextPos, h.dir, h.color))) continue;
-                visited.Add((nextPos, h.dir, h.color));
-
-                var tile = _board.cellTiles[nextPos.y, nextPos.x];
-                if (tile == null) continue;
-
-                switch (tile.type)
-                {
-                    case MirrorMazeGenerator.MIRROR:
-                        nextHeads.Add(new BeamHead(nextPos, Reflect(h.dir, _board.orient[nextPos.y, nextPos.x]), h.color));
-                        break;
-                    case MirrorMazeGenerator.PRISM:
-                        int prOrient = _board.orient[nextPos.y, nextPos.x] % 4;
-                        var backDir = GetPrismBackDir(prOrient);
-                        foreach (var d in DIRS)
-                            if (d != backDir) nextHeads.Add(new BeamHead(nextPos, d, h.color));
-                        break;
-                    case MirrorMazeGenerator.FILTER:
-                        nextHeads.Add(new BeamHead(nextPos, h.dir, receiverColor));
-                        break;
-                    case MirrorMazeGenerator.ACTIVATOR:
-                    case MirrorMazeGenerator.ENERGY_NODE:
-                        _triggered.Add(tile);
-                        nextHeads.Add(new BeamHead(nextPos, h.dir, h.color));
-                        break;
-                    case MirrorMazeGenerator.RECEIVER:
-                        if (h.color == receiverColor) _triggered.Add(tile);
-                        break;
-                    default:
-                        nextHeads.Add(new BeamHead(nextPos, h.dir, h.color));
-                        break;
-                }
+                if(!fading.TryGetValue(key,out v))v=CreateSpan(span);
+                else fading.Remove(key);
             }
-            heads = nextHeads;
-        }
-        return _triggered;
-    }
+            v.span=span;
+            v.initial=v.progress;
+            v.begin=0f;
+            v.fade=FadeSeconds;
+            Tint(v,1f);
+            v.root.SetAsLastSibling();
 
-    /// <summary>
-    /// Animates the beam trace step by step with visual feedback.
-    /// </summary>
-    public IEnumerator AnimateTrace(System.Action onComplete = null)
-    {
-        if (_animateCoroutine != null) StopCoroutine(_animateCoroutine);
-        _animateCoroutine = StartCoroutine(AnimateRoutine(onComplete));
-        yield return _animateCoroutine;
-    }
-
-    private IEnumerator AnimateRoutine(System.Action onComplete)
-    {
-        // Clear previous beam visuals
-        foreach (Transform child in beamContainer) Destroy(child.gameObject);
-
-        // Reset tile visuals
-        for (int y = 0; y < _board.boardSize; y++)
-        {
-            for (int x = 0; x < _board.boardSize; x++)
+            if(v.initial<1f)
             {
-                var tile = _board.cellTiles[y, x];
-                if (tile == null) continue;
-                switch (tile.type)
-                {
-                    case MirrorMazeGenerator.RECEIVER: tile.SetColor(Color.white); break;
-                    case MirrorMazeGenerator.ACTIVATOR: tile.SetColor(new Color(0.4f, 0.4f, 0.4f, 1f)); break;
-                    case MirrorMazeGenerator.PRISM: tile.SetColor(new Color(0.8f, 0.8f, 1f, 1f)); break;
-                    case MirrorMazeGenerator.FILTER: tile.SetColor(new Color(1f, 0.85f, 0f, 1f)); break;
-                    case MirrorMazeGenerator.ENERGY_NODE: tile.SetColor(new Color(1f, 0.2f, 0.6f, 1f)); break;
-                    case MirrorMazeGenerator.MIRROR:
-                        tile.SetColor(new Color(0.90f, 0.92f, 1f, 1f));
-                        break;
-                }
+                if(!retained)v.begin=settle;
+                foreach(int parent in span.parents)v.begin=Mathf.Max(v.begin,arrive[parent]);
+                arrive[i]=v.begin+(span.end-span.start)*(1f-v.initial)*speed;
+                travelTime=Mathf.Max(travelTime,arrive[i]);
             }
+            next.Add(key,v);
+            visual.Add(v);
+        }
+        foreach(var pair in active)
+        {
+            if(next.ContainsKey(pair.Key))continue;
+            var v=pair.Value;
+            if(v.progress<=0f){Hide(v);continue;}
+            v.pulse.enabled=false;
+            v.root.SetAsFirstSibling();
+            fading.Add(pair.Key,v);
+        }
+        active.Clear();
+        foreach(var pair in next)active.Add(pair.Key,pair.Value);
+
+        fadeRemaining=0f;
+        foreach(var v in fading.Values)fadeRemaining=Mathf.Max(fadeRemaining,v.fade);
+        LastTrace=trace;
+        Draw(0f);
+        // Give the final pad enough time to show its authored charge frames.
+        float receiverEnd=0f;
+        foreach(int cause in trace.hitCause.Values)
+            if(arrive[cause]>0f)receiverEnd=Mathf.Max(receiverEnd,arrive[cause]+ReceiverSettleSeconds);
+        return travelTime=Mathf.Max(travelTime,fadeRemaining,receiverEnd);
+    }
+
+    public IEnumerator AnimatePreparedTrace()
+    {
+        float t=0f;
+        do
+        {
+            yield return null;
+            t+=Time.deltaTime;
+            Fade(Time.deltaTime);
+            Draw(t);
+        }
+        while(t<travelTime);
+    }
+
+    private void Fade(float dt)
+    {
+        if(fading.Count==0)return;
+        expired.Clear();
+        foreach(var pair in fading)
+        {
+            var v=pair.Value;
+            v.fade-=dt;
+            if(v.fade<=0f){Hide(v);expired.Add(pair.Key);}
+            else Tint(v,v.fade/FadeSeconds);
+        }
+        foreach(var key in expired)fading.Remove(key);
+    }
+
+    private void Hide(VisualSpan v)
+    {
+        v.root.gameObject.SetActive(false);
+        Destroy(v.root.gameObject);
+    }
+
+    private static void Tint(VisualSpan v,float alpha)
+    {
+        var tint=v.tint;
+        v.glow.color=new Color(tint.r,tint.g,tint.b,.92f*alpha);
+        var core=Color.Lerp(tint,Color.white,.31f);
+        core.a=alpha;
+        v.core.color=core;
+    }
+
+    private void Draw(float t)
+    {
+        for(int i=0;i<visual.Count;i++)
+        {
+            var v=visual[i];
+            float p=arrive[i]<=0f?1f:Mathf.Lerp(v.initial,1f,Mathf.InverseLerp(v.begin,arrive[i],t));
+            v.progress=p;
+            SetWidth(v.glow,v.length*p,beamThickness*3.15f);
+            SetWidth(v.core,v.length*p,beamThickness*.5f);
+            var tip=v.pulse.rectTransform;
+            var at=tip.anchoredPosition;at.x=v.length*p;tip.anchoredPosition=at;
+            v.pulse.enabled=p>0f && p<1f && t>=v.begin;
         }
 
-        var heads = new List<BeamHead> { new BeamHead(_board.emitterPos, _board.emitDir, emitterColor) };
-        var triggered = new HashSet<GridTile>();
-        var visited = new HashSet<(Vector2Int, Vector2Int, Color)>();
-
-        float center = (_board.boardSize - 1) * _board.tileSpacing / 2f;
-
-        int limit = _board.boardSize * _board.boardSize * 4;
-
-        while (heads.Count > 0 && limit-- > 0)
+        // Device states follow actual beam arrival, not a restarted full-board
+        // timer. Pads that still receive their beam don't return to idle art.
+        var trace=LastTrace;
+        bool Lit(Dictionary<Vector2Int,int> map,Vector2Int xy)
+            => map.TryGetValue(xy,out int i)&&t>=arrive[i];
+        RejectedReceiverColor=false;
+        HasClosedShutter=false;
+        PoweredRelays=ChargedPads=PadTotal=0;
+        foreach(var node in _board.plan.plan)
         {
-            var nextHeads = new List<BeamHead>();
-
-            foreach (var h in heads)
+            var at=node.Key;
+            var tile=_board.cellTiles[at.y,at.x];
+            switch(node.Value)
             {
-                var currentCoord = h.pos;
-                var nextCoord = currentCoord + h.dir;
-
-                if (!InBounds(nextCoord)) continue;
-                if (visited.Contains((nextCoord, h.dir, h.color))) continue;
-                visited.Add((nextCoord, h.dir, h.color));
-
-                // Draw beam segment
-                Vector2 pStart = new Vector2(currentCoord.x * _board.tileSpacing - center, -(currentCoord.y * _board.tileSpacing) + center);
-                Vector2 pEnd = new Vector2(nextCoord.x * _board.tileSpacing - center, -(nextCoord.y * _board.tileSpacing) + center);
-                DrawBeamSegment(pStart, pEnd, h.color);
-
-                var tile = _board.cellTiles[nextCoord.y, nextCoord.x];
-                if (tile == null) continue;
-
-                switch (tile.type)
-                {
-                    case MirrorMazeGenerator.MIRROR:
-                        tile.SetColor(mirrorActiveColor);
-                        nextHeads.Add(new BeamHead(nextCoord, Reflect(h.dir, _board.orient[nextCoord.y, nextCoord.x]), h.color));
-                        break;
-                    case MirrorMazeGenerator.PRISM:
-                        nextHeads.Add(new BeamHead(nextCoord, h.dir, h.color)); // Simplified prism reflection
-                        foreach (var d in DIRS)
-                            if (d != GetPrismBackDir(_board.orient[nextCoord.y, nextCoord.x] % 4)) nextHeads.Add(new BeamHead(nextCoord, d, h.color));
-                        break;
-                    case MirrorMazeGenerator.FILTER:
-                        nextHeads.Add(new BeamHead(nextCoord, h.dir, receiverColor));
-                        break;
-                    case MirrorMazeGenerator.ACTIVATOR:
-                        triggered.Add(tile);
-                        nextHeads.Add(new BeamHead(nextCoord, h.dir, h.color));
-                        break;
-                    case MirrorMazeGenerator.RECEIVER:
-                        if (h.color == receiverColor) triggered.Add(tile);
-                        break;
-                    case MirrorMazeGenerator.ENERGY_NODE:
-                        triggered.Add(tile);
-                        break;
-                    default:
-                        nextHeads.Add(new BeamHead(nextCoord, h.dir, h.color));
-                        break;
-                }
-            }
-
-            heads = nextHeads;
-            yield return new WaitForSeconds(beamStepDelay);
-        }
-
-        // Check win condition
-        bool allTriggered = true;
-        foreach (var req in _board.requiredEndpoints)
-            if (!triggered.Contains(req)) { allTriggered = false; break; }
-
-        if (allTriggered)
-        {
-            // Turn beam green
-            foreach (Transform child in beamContainer)
-            {
-                var img = child.GetComponent<Image>();
-                if (img != null) img.color = beamSolvedColor;
+                case MirrorMazeGenerator.RECEIVER:
+                case MirrorMazeGenerator.CHARGE:
+                case MirrorMazeGenerator.SWITCH:
+                    int frame=0;
+                    if(trace.hitCause.TryGetValue(at,out int hit)&&t>=arrive[hit])
+                    {
+                        frame=arrive[hit]<=0f?3:Mathf.Clamp(Mathf.FloorToInt((t-arrive[hit])*22f)+1,1,3);
+                        tile.SetColor(Color.Lerp(GoalColor(at),Color.white,.17f));
+                    }
+                    else if(Lit(trace.rejectedCause,at))
+                    {
+                        RejectedReceiverColor=true;
+                        tile.SetColor(new Color32(255,125,111,255));
+                    }
+                    else tile.SetColor(Color.Lerp(GoalColor(at),Color.gray,.36f));
+                    tile.SetSprite(PuzzleProductionArt.Sprite("mirror_receiver_"+frame)??_board.receiverIdle);
+                    break;
+                case MirrorMazeGenerator.MIRROR:
+                case MirrorMazeGenerator.PRISM:
+                    Color glass=Color.white;
+                    if(Lit(trace.opticCause,at))glass=node.Value==MirrorMazeGenerator.PRISM?
+                        new Color32(218,255,255,255):new Color32(149,232,255,255);
+                    else if(Lit(trace.blockedPrismCause,at))glass=new Color32(255,173,147,255);
+                    tile.SetColor(glass);
+                    break;
+                case MirrorMazeGenerator.EMITTER:
+                case MirrorMazeGenerator.RELAY:
+                    var pads=_board.plan.emitters[at].needs;
+                    int poweredPads=0;
+                    foreach(var pad in pads)if(Lit(trace.hitCause,pad))poweredPads++;
+                    bool on=poweredPads==pads.Length;
+                    tile.SetSprite(PuzzleProductionArt.Sprite(on?"relay_emitter_3":"relay_emitter_0"));
+                    tile.SetColor(on?GoalColor(at):new Color32(111,123,132,255));
+                    if(pads.Length>0)
+                    {
+                        if(on)PoweredRelays++;
+                        PadTotal+=pads.Length;
+                        ChargedPads+=poweredPads;
+                        Label(at,_board.labelNames[at]+(on?" ON":$" {poweredPads}/{pads.Length}"));
+                    }
+                    break;
+                case MirrorMazeGenerator.SHUTTER:
+                    bool open=Lit(trace.hitCause,_board.plan.shutters[at]);
+                    tile.SetSprite(PuzzleProductionArt.Sprite(open?"relay_shutter_open":"relay_shutter_closed"));
+                    if(!open&&Lit(trace.blockedShutterCause,at))HasClosedShutter=true;
+                    Label(at,open?"S1 OPEN":"S1 GATE");
+                    break;
             }
         }
-
-        onComplete?.Invoke();
-        _animateCoroutine = null;
     }
 
-    private void DrawBeamSegment(Vector2 start, Vector2 end, Color color)
+    private void Label(Vector2Int at,string next)
     {
-        var go = new GameObject("BeamSegment", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-        go.transform.SetParent(beamContainer, false);
-        var rt = go.GetComponent<RectTransform>();
-        var img = go.GetComponent<Image>();
-
-        Vector2 diff = end - start;
-        float dist = diff.magnitude;
-        float angle = Mathf.Atan2(diff.y, diff.x) * Mathf.Rad2Deg;
-
-        rt.sizeDelta = new Vector2(dist + 2f, beamThickness);
-        rt.pivot = new Vector2(0, 0.5f);
-        rt.anchoredPosition = start;
-        rt.localRotation = Quaternion.Euler(0, 0, angle);
-
-        img.sprite = beamSprite;
-        img.color = color;
-        img.raycastTarget = false;
+        var text=_board.labels[at];
+        if(text.text!=next)text.text=next;
     }
 
-    // --- Helpers ---
-
-    private bool InBounds(Vector2Int pos)
-        => pos.x >= 0 && pos.x < _board.boardSize && pos.y >= 0 && pos.y < _board.boardSize;
-
-    private Vector2Int Reflect(Vector2Int d, int o)
-        => o == MirrorMazeGenerator.BACKSLASH ? new Vector2Int(d.y, d.x) : new Vector2Int(-d.y, -d.x);
-
-    private Vector2Int GetPrismBackDir(int orient)
+    private VisualSpan CreateSpan(MirrorMazeGenerator.Span span)
     {
-        switch (orient % 4)
-        {
-            case 0: return new Vector2Int(0, 1);
-            case 1: return new Vector2Int(-1, 0);
-            case 2: return new Vector2Int(0, -1);
-            default: return new Vector2Int(1, 0);
-        }
+        Vector2 start=Local(span.from), finish=Local(span.to), d=finish-start;
+        var go=new GameObject(span.band+" beam "+span.from+" to "+span.to,typeof(RectTransform));
+        var r=(RectTransform)go.transform;
+        r.SetParent(beamContainer,false);r.anchorMin=r.anchorMax=Vector2.one*.5f;
+        r.sizeDelta=Vector2.zero;r.anchoredPosition=start;
+        r.localEulerAngles=new Vector3(0,0,Mathf.Atan2(d.y,d.x)*Mathf.Rad2Deg);
+        var tint=BandColor(span.band);
+        var glow=Make(r,"Authored traveling light",beamSprite,new Color(tint.r,tint.g,tint.b,.92f));
+        var core=Make(r,"Continuous beam core",null,Color.Lerp(tint,Color.white,.31f));
+        var pulse=Make(r,"Leading pulse",PuzzleProductionArt.Sprite("mirror_pulse"),tint);
+        pulse.rectTransform.pivot=Vector2.one*.5f;
+        pulse.rectTransform.sizeDelta=Vector2.one*beamThickness*2.35f;
+        return new VisualSpan{span=span,root=r,glow=glow,core=core,pulse=pulse,tint=tint,length=d.magnitude};
     }
 
-    private struct BeamHead
+    private Vector2 Local(Vector2Int cell)
     {
-        public Vector2Int pos, dir;
-        public Color color;
-        public BeamHead(Vector2Int p, Vector2Int d, Color c) { pos = p; dir = d; color = c; }
+        float center=(_board.boardSize-1)*.5f;
+        return new Vector2(cell.x-center,center-cell.y)*_board.tileSpacing;
+    }
+
+    private static Image Make(RectTransform parent,string name,Sprite sprite,Color color)
+    {
+        var image=new GameObject(name,typeof(RectTransform),typeof(Image)).GetComponent<Image>();
+        var rect=image.rectTransform;
+        rect.SetParent(parent,false);rect.anchorMin=rect.anchorMax=Vector2.one*.5f;
+        rect.anchoredPosition=Vector2.zero;rect.pivot=new Vector2(0,.5f);
+        image.sprite=sprite;image.color=color;image.raycastTarget=false;
+        return image;
+    }
+    private static void SetWidth(Image im,float width,float height)
+    {
+        im.enabled=width>.02f;
+        if(im.enabled)im.rectTransform.sizeDelta=new Vector2(width,height);
     }
 }

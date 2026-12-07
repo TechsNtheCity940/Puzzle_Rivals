@@ -614,10 +614,14 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 40b9833acb333e4498ca1e8fa9362f94, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CircuitScramblePuzzle
-  puzzleName: 
+  puzzleName: Circuit Scramble
   puzzleTime: 30
   isSolved: 0
   isTimedOut: 0
+  isPlayerControlled: 1
+  isInteractable: 1
+  isInverted: 0
+  freezeTimer: 0
   inputEnabled: 1
   allowAutomatedInput: 0
   difficulty: 1
@@ -629,56 +633,36 @@ MonoBehaviour:
   rows: 11
   tilePrefab: {fileID: 788204209843888385, guid: 3912820519373a243b81999610c1c3bc, type: 3}
   gridContainer: {fileID: 8081869454709126419}
-  tileSpacing: 120
-  straightSprite: {fileID: 21300000, guid: 95205181f8d11ba42b6299a205d77bde, type: 3}
-  cornerSprite: {fileID: 21300000, guid: 37aab761a060ad34f84b44f5b6361da4, type: 3}
+  tileSpacing: 78
+  straightSprite: {fileID: 21300000, guid: 96ffe5a6c9af4774f88d0fa1d483a731, type: 3}
+  cornerSprite: {fileID: 21300000, guid: f48c3cca807fb8f4ab48d183463bd7a7, type: 3}
   sourceSprite: {fileID: 21300000, guid: 6246374e86ef72142a105b2b73fed4e6, type: 3}
   andGateSprite: {fileID: 21300000, guid: 3c412d518a6955a45acc87aa337dab69, type: 3}
   xorGateSprite: {fileID: 21300000, guid: afc231511cc18e345aeee621a3914833, type: 3}
   coreSprite: {fileID: 21300000, guid: ada0927d3741a75469bf229284a4fc4b, type: 3}
   straightFlowFrames:
-  - {fileID: 640545012, guid: 6a484517bdb41224483b0900d3da417c, type: 3}
-  - {fileID: 1745076254, guid: 6a484517bdb41224483b0900d3da417c, type: 3}
-  - {fileID: 1367564214, guid: 6a484517bdb41224483b0900d3da417c, type: 3}
-  - {fileID: -1449082850, guid: 6a484517bdb41224483b0900d3da417c, type: 3}
-  - {fileID: -806275134, guid: 6a484517bdb41224483b0900d3da417c, type: 3}
-  - {fileID: 671899541, guid: 6a484517bdb41224483b0900d3da417c, type: 3}
-  - {fileID: 999954546, guid: 6a484517bdb41224483b0900d3da417c, type: 3}
-  - {fileID: 1005320365, guid: 6a484517bdb41224483b0900d3da417c, type: 3}
-  - {fileID: -1139200187, guid: 6a484517bdb41224483b0900d3da417c, type: 3}
-  - {fileID: -1652785253, guid: 6a484517bdb41224483b0900d3da417c, type: 3}
-  - {fileID: 15127018, guid: 6a484517bdb41224483b0900d3da417c, type: 3}
-  - {fileID: -386620597, guid: 6a484517bdb41224483b0900d3da417c, type: 3}
-  - {fileID: -1921032693, guid: 6a484517bdb41224483b0900d3da417c, type: 3}
-  - {fileID: -312680372, guid: 6a484517bdb41224483b0900d3da417c, type: 3}
-  - {fileID: -496343470, guid: 6a484517bdb41224483b0900d3da417c, type: 3}
-  - {fileID: 469648102, guid: 6a484517bdb41224483b0900d3da417c, type: 3}
+  - {fileID: 21300000, guid: 8b32cb517f0531549b3d64389a4c7699, type: 3}
+  - {fileID: 21300000, guid: 3cf75996681770f42af5387a9d9172e5, type: 3}
+  - {fileID: 21300000, guid: afc30c9a4effc3346837d7c8c234f1b5, type: 3}
+  - {fileID: 21300000, guid: b5699e21fc31b1949a952b1b6533f6ec, type: 3}
+  - {fileID: 21300000, guid: 1c34e78d2640c0646b663f7c0d9b7c2b, type: 3}
+  - {fileID: 21300000, guid: 6400da214ed3f3644b0916951c6218a0, type: 3}
   cornerFlowFrames:
-  - {fileID: -159326619, guid: 0adfdab41d8fcb942a7f7067238eb7ca, type: 3}
-  - {fileID: 1884647854, guid: 0adfdab41d8fcb942a7f7067238eb7ca, type: 3}
-  - {fileID: -1755404588, guid: 0adfdab41d8fcb942a7f7067238eb7ca, type: 3}
-  - {fileID: -1129915749, guid: 0adfdab41d8fcb942a7f7067238eb7ca, type: 3}
-  - {fileID: 1088882180, guid: 0adfdab41d8fcb942a7f7067238eb7ca, type: 3}
-  - {fileID: 1573586635, guid: 0adfdab41d8fcb942a7f7067238eb7ca, type: 3}
-  - {fileID: 1887231402, guid: 0adfdab41d8fcb942a7f7067238eb7ca, type: 3}
-  - {fileID: 1215895707, guid: 0adfdab41d8fcb942a7f7067238eb7ca, type: 3}
-  - {fileID: -1902728517, guid: 0adfdab41d8fcb942a7f7067238eb7ca, type: 3}
-  - {fileID: 1255643191, guid: 0adfdab41d8fcb942a7f7067238eb7ca, type: 3}
-  - {fileID: 1200513331, guid: 0adfdab41d8fcb942a7f7067238eb7ca, type: 3}
-  - {fileID: -541785681, guid: 0adfdab41d8fcb942a7f7067238eb7ca, type: 3}
-  - {fileID: -1246708315, guid: 0adfdab41d8fcb942a7f7067238eb7ca, type: 3}
-  - {fileID: 1591228430, guid: 0adfdab41d8fcb942a7f7067238eb7ca, type: 3}
-  - {fileID: -81341322, guid: 0adfdab41d8fcb942a7f7067238eb7ca, type: 3}
-  - {fileID: -1164657362, guid: 0adfdab41d8fcb942a7f7067238eb7ca, type: 3}
+  - {fileID: 21300000, guid: 9c7193579c427d842a44c988d28eb501, type: 3}
+  - {fileID: 21300000, guid: 3fc403aa7f2cba3418a2829e359591ce, type: 3}
+  - {fileID: 21300000, guid: b2a44ed4e7274fa4f9508db2cc49570b, type: 3}
+  - {fileID: 21300000, guid: 5b6beb7277e9cf54cbf4f9727ca16171, type: 3}
+  - {fileID: 21300000, guid: 3f2800e44fe5def4c9cf1d49a7ac8563, type: 3}
+  - {fileID: 21300000, guid: 31588c161ac2d394ea2b70abcb9a1679, type: 3}
   coreChargeFrames:
-  - {fileID: 8917975526584151909, guid: 06cc256a722db9842a0ada510bd962c6, type: 3}
-  - {fileID: -2288367741877731136, guid: 06cc256a722db9842a0ada510bd962c6, type: 3}
-  - {fileID: 2771327264216709836, guid: 06cc256a722db9842a0ada510bd962c6, type: 3}
-  - {fileID: -4072216877789184638, guid: 06cc256a722db9842a0ada510bd962c6, type: 3}
-  - {fileID: -7752688860414334840, guid: 06cc256a722db9842a0ada510bd962c6, type: 3}
-  - {fileID: 4759822751484784607, guid: 06cc256a722db9842a0ada510bd962c6, type: 3}
-  - {fileID: -2551274763401751712, guid: 06cc256a722db9842a0ada510bd962c6, type: 3}
-  - {fileID: 5459014908603906697, guid: 06cc256a722db9842a0ada510bd962c6, type: 3}
+  - {fileID: 21300000, guid: e79e258e2157ab64c809c3c5498a1681, type: 3}
+  - {fileID: 21300000, guid: 0bfc2891b09bed74ea5a3b83cc935ef7, type: 3}
+  - {fileID: 21300000, guid: a4f9b4a7e0487d44aa6ddfdd8209963b, type: 3}
+  - {fileID: 21300000, guid: 7206d6af7d6ae8e41a86b02946b9a681, type: 3}
+  - {fileID: 21300000, guid: af5f35619c35da2419c77efdf0e2f94d, type: 3}
+  - {fileID: 21300000, guid: b1221c92a1120094aabd016c6ec23531, type: 3}
+  - {fileID: 21300000, guid: 856821f6a9090d34d8e4dd1eabafeebd, type: 3}
+  - {fileID: 21300000, guid: 532f9a2abb887b244907817382668b9a, type: 3}
   sourcePulseFrames:
   - {fileID: 21300000, guid: 6246374e86ef72142a105b2b73fed4e6, type: 3}
   requirementText: {fileID: 6136133123224905438}

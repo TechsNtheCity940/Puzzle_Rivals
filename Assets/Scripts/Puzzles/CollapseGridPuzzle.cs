@@ -1,454 +1,390 @@
-using System.Collections;
+using System;
 using System.Collections.Generic;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
-using TMPro;
+using UnityEngine.EventSystems;
+using Role = CollapseTowerPlan.Role;
+using Result = CollapseTowerPlan.Result;
 
-/// <summary>
-/// Structure-support demolition puzzle. The player is shown a brick building and
-/// must safely remove as many normal (cyan) bricks as possible. Pink "!\" CORE
-/// bricks and the cracked CRITICAL supports directly beneath them are
-/// load-bearing — tapping any of those collapses the whole structure (fail).
-/// Gold BRACE bricks are fixed anchors and cannot be removed, doesn't fall.
-/// Clearing every safe brick solves the puzzle; the fuse running out (BasePuzzle) is the timeout.
-/// </summary>
-public class CollapseGridPuzzle : BasePuzzle
+public sealed class CollapseGridPuzzle : BasePuzzle
 {
-    private const int NORMAL = 0;   // cyan support — safe to remove
-    private const int CORE = 1;     // pink weak-spot — collapses if touches the floor
-    private const int CRITICAL = 2; // cyan support beneath a core — shown with cracked art
-    private const int BRACE = 3;    // gold anchor — locked, cannot be removed, doesn't fall
-    private const int GOLD_NUGGET = 4; // gold nugget — bonus / reward
-
-    [Header("Animated Frames (sliced sheets)")]
-    public Sprite[] normalFrames;
-    public Sprite[] coreFrames;
-    public Sprite[] criticalFrames;
-    public Sprite[] braceFrames;
-    public Sprite[] removeFrames;
-    public Sprite[] collapseFrames;
-
-    [Header("UI")]
-    public TMP_Text progressText;
-    public TMP_Text instructionText;
-
-    private int[,] roles;
-    private GridTile[,] grid;
-    private int safeTotal;
-    private int safeRemoved;
-    private bool collapsed;
-    private bool resolving;
-    private bool isGravityRunning;
-
-    [Header("Layout")]
-    public int columns = 7;
-    public int rows = 7;
+    // Keep the prefab's old serialized references; the new tower uses authored Resources sprites.
+    public Sprite[] normalFrames, coreFrames, criticalFrames, braceFrames, removeFrames, collapseFrames;
+    public TMP_Text progressText, instructionText;
+    public int columns = 12, rows = 14;
     public GameObject tilePrefab;
     public RectTransform gridContainer;
-    public float tileSpacing = 92f;
+    public float tileSpacing = 71f;
 
-    private float CenterX => (columns - 1) * tileSpacing * 0.5f;
-    private float CenterY => (rows - 1) * tileSpacing * 0.5f;
+    private const float ScanTime = 1.33f;
+    public const float CollapsePresentationTime = 1.16f;
+    private static readonly float[] ScanFrameTime = { 0, .32f, .48f, .64f, .80f, .96f, 1.12f, 1.27f };
+    private static readonly float[] RevealLine = { 1355, 1225, 1027, 814, 599, 379, 253, 0 };
+    private static readonly Dictionary<string, Sprite> Art = new();
+    private static readonly Vector2 TowerSize = new(1161, 1355);
+    private static readonly Color CutAccent = new(.71f, .98f, 1f);
+    private static readonly Color BearingAccent = new(.67f, .75f, .85f);
+    private static readonly Color WarningAccent = new(1f, .69f, .18f);
+    private static readonly Color GoldAccent = new(1f, .92f, .61f);
+
+    private sealed class TileVisual
+    {
+        public GridTile tile;
+        public TMP_Text mark;
+        public Image edge;
+        public CanvasGroup visibility;
+        public float effectTime = -2f;
+        public Result effect;
+    }
+    private RectTransform towerRoot;
+    private Image shell, debris;
+    private RectTransform tileLayer;
+    private TileVisual[,] views;
+    private readonly List<Vector2Int> occupied = new();
+    private float scan, collapse;
+    private int scanFrame;
+    private string lastSignature;
+    private bool ending;
+    private TileVisual finalEffect;
+    public CollapseTowerPlan Board { get; private set; }
+    public bool IsRevealed => scan >= ScanTime;
+    public bool IsDemolitionFailure => ending && isTimedOut;
+    public string TowerGuide { get; private set; }
+    public string TowerStatus { get; private set; }
 
     protected override void BuildBoard()
     {
-        ClearContainer();
-        collapsed = false;
-        resolving = false;
-        isGravityRunning = false;
-        safeRemoved = 0;
-
-        // Scale grid size with difficulty
-        columns = Mathf.Clamp(6 + difficulty / 3, 6, 8);
-        rows = Mathf.Clamp(7 + difficulty / 3, 7, 9);
-        int coreCount = Mathf.Clamp(1 + difficulty / 2, 1, 4);
-
-        roles = new int[columns, rows];
-        grid = new GridTile[columns, rows];
-
-        // Initialize empty
-        for (int c = 0; c < columns; c++)
-            for (int r = 0; r < rows; r++)
-                roles[c, r] = -1;
-
-        // Fill with blocks
-        for (int c = 0; c < columns; c++)
-            for (int r = 0; r < rows; r++)
-                roles[c, r] = NORMAL;
-
-        // Bottom foundation (not on every column to leave gaps)
-        for (int c = 0; c < columns; c += 2) roles[c, rows - 1] = BRACE;
-
-        // Random internal braces (stable platforms)
-        int braceCount = 2 + difficulty / 2;
-        for (int i = 0; i < braceCount; i++)
+        if (towerRoot != null)
         {
-            int c = rng.Next(0, columns);
-            int r = rng.Next(rows / 3, rows - 1);
-            roles[c, r] = BRACE;
+            towerRoot.gameObject.SetActive(false);
+            Destroy(towerRoot.gameObject);
         }
+        if (TryGetComponent<Image>(out var chrome)) chrome.raycastTarget = false;
+        columns = CollapseTowerPlan.Width;
+        rows = CollapseTowerPlan.Height;
+        do { Board = CollapseTowerPlan.Generate(difficulty, rng); } while (Board.Signature() == lastSignature);
+        lastSignature = Board.Signature();
+        occupied.Clear();
+        views = new TileVisual[columns, rows];
+        scan = 0;
+        collapse = 0;
+        ending = false;
+        finalEffect = null;
+        scanFrame = 0;
+        towerRoot = RectAt(gridContainer, "DemolitionTower", Vector2.zero, TowerSize);
+        shell = Picture(towerRoot, "TowerFacade", Vector2.zero, TowerSize, SpriteFor("scan0"));
+        tileLayer = RectAt(towerRoot, "LiveCore", Vector2.zero, TowerSize);
+        debris = Picture(towerRoot, "JointBurst", Vector2.zero, new Vector2(248f, 248f), null);
+        debris.gameObject.SetActive(false);
 
-        // Place CORE bricks in upper region
-        int coresPlaced = 0;
-        int guard = 0;
-        while (coresPlaced < coreCount && guard++ < 100)
+        for (int y = 0; y < rows; y++)
+        for (int x = 0; x < columns; x++)
         {
-            int c = rng.Next(0, columns);
-            int r = rng.Next(0, 3);
-            if (roles[c, r] == NORMAL)
-            {
-                roles[c, r] = CORE;
-                coresPlaced++;
-            }
+            var p = new Vector2Int(x, y);
+            var node = Board.At(p);
+            if (node == null) continue;
+            occupied.Add(p);
+            BuildTile(p, node.role);
         }
-
-        // Count safe
-        safeTotal = 0;
-        for (int c = 0; c < columns; c++)
-            for (int r = 0; r < rows; r++)
-                if (roles[c, r] == NORMAL) safeTotal++;
-
-        // Instantiate
-        for (int c = 0; c < columns; c++)
-            for (int r = 0; r < rows; r++)
-                if (roles[c, r] != -1) CreateTile(c, r, roles[c, r]);
-
-        UpdateCriticalStates();
-
-        if (instructionText != null)
-            instructionText.text = "DEMOLITION: Clear all Cyan blocks! Do NOT let Pink cores hit the floor (bottom row)!";
-        UpdateProgress();
+        // One stable hit surface sits above the art. Animated Image and
+        // CanvasGroup changes on individual blocks never move the input grid.
+        var center = (CellPosition(Vector2Int.zero) + CellPosition(new Vector2Int(columns-1, rows-1))) * .5f;
+        var input = Picture(towerRoot, "DemolitionInput", center, new Vector2(72.05f * columns, 70.9f * rows), null);
+        input.color = Color.clear;
+        input.canvasRenderer.cullTransparentMesh = false;
+        input.raycastTarget = true;
+        var entry = new EventTrigger.Entry { eventID = EventTriggerType.PointerClick };
+        entry.callback.AddListener(evt =>
+        {
+            if (evt is not PointerEventData pointer || pointer.button != PointerEventData.InputButton.Left) return;
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(towerRoot, pointer.position,
+                pointer.pressEventCamera, out var local)) return;
+            var origin = CellPosition(Vector2Int.zero);
+            var p = new Vector2Int(Mathf.RoundToInt((local.x - origin.x) / 72.05f),
+                Mathf.RoundToInt((origin.y - local.y) / 70.9f));
+            if (p.x >= 0 && p.x < columns && p.y >= 0 && p.y < rows && views[p.x, p.y] != null)
+                HandleTile(views[p.x, p.y].tile);
+        });
+        input.gameObject.AddComponent<EventTrigger>().triggers.Add(entry);
+        RefreshReadout();
     }
 
-    private void ClearContainer()
+    private void BuildTile(Vector2Int p, Role role)
     {
-        if (gridContainer == null) return;
-        for (int i = gridContainer.childCount - 1; i >= 0; i--)
-            Destroy(gridContainer.GetChild(i).gameObject);
-    }
-
-    private void UpdateCriticalStates()
-    {
-        for (int c = 0; c < columns; c++)
-        {
-            for (int r = 0; r < rows; r++)
-            {
-                if (roles[c, r] == NORMAL || roles[c, r] == CRITICAL)
-                {
-                    bool isSupportingCore = false;
-                    if (r > 0 && roles[c, r - 1] == CORE) isSupportingCore = true;
-
-                    int oldRole = roles[c, r];
-                    roles[c, r] = isSupportingCore ? CRITICAL : NORMAL;
-
-                    if (grid[c, r] != null && oldRole != roles[c, r])
-                    {
-                        var anim = grid[c, r].GetComponent<UISpriteSheetAnimator>();
-                        if (anim != null) anim.PlaySet(FramesForRole(roles[c, r]), FpsForRole(roles[c, r]), true);
-                    }
-                }
-            }
-        }
-    }
-
-    private GridTile CreateTile(int col, int row, int role)
-    {
-        GameObject go = Instantiate(tilePrefab, gridContainer);
+        var go = Instantiate(tilePrefab, tileLayer);
+        go.name = $"{role}_{p.x}_{p.y}";
         var tile = go.GetComponent<GridTile>();
-        tile.Init(col, row, role);
+        var oldAnimator = go.GetComponent<UISpriteSheetAnimator>();
+        if (oldAnimator != null) oldAnimator.enabled = false;
+        tile.Init(p.x, p.y, (int)role);
+        tile.OnClicked += HandleTile;
+        var rt = (RectTransform)go.transform;
+        Center(rt, CellPosition(p), new Vector2(58f, 57f));
+        tile.Image.type = Image.Type.Simple;
+        var colors = tile.GetComponent<Selectable>();
+        if (colors != null) colors.transition = Selectable.Transition.None;
+        tile.Image.color = role == Role.Frame ? new Color(.34f, .43f, .50f, 1f) : Color.white;
+        tile.Image.raycastTarget = false;
 
-        var rt = (RectTransform)tile.transform;
-        rt.sizeDelta = new Vector2(tileSpacing * 0.96f, tileSpacing * 0.96f);
-        rt.anchoredPosition = GetAnchoredPos(col, row);
-
-        var anim = go.GetComponent<UISpriteSheetAnimator>();
-        if (anim == null) anim = go.AddComponent<UISpriteSheetAnimator>();
-        anim.loop = true;
-        anim.playOnEnable = false;
-        anim.PlaySet(FramesForRole(role), FpsForRole(role), true);
-
-        if (role == GOLD_NUGGET) tile.SetColor(new Color(1f, 0.8f, 0.2f, 1f));
-
-        tile.OnClicked += HandleTileClicked;
-        grid[col, row] = tile;
-        return tile;
+        var visibility = go.AddComponent<CanvasGroup>();
+        visibility.alpha = 0f;
+        visibility.blocksRaycasts = false;
+        var edge = Picture(rt, "PressureHalo", Vector2.zero, new Vector2(60, 58), null);
+        edge.gameObject.SetActive(false);
+        var mark = RectAt(rt, "TileMark", Vector2.zero, new Vector2(57, 51)).gameObject.AddComponent<TextMeshProUGUI>();
+        if (progressText != null && progressText.font != null) mark.font = progressText.font;
+        mark.fontSize = 29f;
+        mark.fontStyle = FontStyles.Bold;
+        mark.alignment = TextAlignmentOptions.Center;
+        mark.raycastTarget = false;
+        var view = new TileVisual { tile = tile, mark = mark, edge = edge, visibility = visibility };
+        views[p.x, p.y] = view;
+        DrawTile(p, view);
     }
 
-    private Vector2 GetAnchoredPos(int c, int r)
+    protected override void Update()
     {
-        return new Vector2(c * tileSpacing - CenterX, -(r * tileSpacing) + CenterY);
-    }
-
-    private Sprite[] FramesForRole(int role)
-    {
-        switch (role)
+        bool frozen = freezeTimer > 0f;
+        base.Update();
+        if (Board == null || shell == null) return;
+        float dt = Time.deltaTime;
+        if (ending)
         {
-            case CORE: return coreFrames;
-            case CRITICAL: return criticalFrames;
-            case BRACE: return braceFrames;
-            case GOLD_NUGGET: return braceFrames;
-            default: return normalFrames;
+            PaintCollapse(dt);
+            return;
         }
-    }
+        if (!isRunning || isSolved || isTimedOut || frozen) return;
 
-    private float FpsForRole(int role)
-    {
-        switch (role)
+        if (!IsRevealed)
         {
-            case CORE: return 12f;
-            case CRITICAL: return 10f;
-            case BRACE: return 6f;
-            case GOLD_NUGGET: return 9f;
-            default: return 6f;
-        }
-    }
-
-    private void HandleTileClicked(UITile tile)
-    {
-        GridTile gt = tile as GridTile;
-        if (gt == null) return;
-        if (!CanAcceptInput() || collapsed || resolving || isGravityRunning || gt == null) return;
-
-        int role = roles[gt.x, gt.y];
-        if (role == NORMAL || role == CRITICAL)
-        {
-            RemoveSafe(gt);
-        }
-        else if (role == GOLD_NUGGET)
-        {
-            CollectNugget(gt);
-        }
-        else if (role == BRACE)
-        {
-            StartCoroutine(Shake(gt.transform, 0.15f, 4f));
-        }
-        else if (role == CORE)
-        {
-            StartCoroutine(Shake(gt.transform, 0.2f, 8f));
-        }
-    }
-
-    private void RemoveSafe(GridTile tile)
-    {
-        int c = tile.x, r = tile.y;
-        grid[c, r] = null;
-        roles[c, r] = -1;
-        safeRemoved++;
-        UpdateProgress();
-
-        tile.OnClicked -= HandleTileClicked;
-        var anim = tile.GetComponent<UISpriteSheetAnimator>();
-        GameObject go = tile.gameObject;
-
-        if (anim != null && removeFrames != null && removeFrames.Length > 0)
-            anim.PlaySet(removeFrames, 20f, false, () => { if (go != null) Destroy(go); });
-        else
-            Destroy(go);
-
-        StartCoroutine(ApplyGravityRoutine());
-    }
-
-    private void CollectNugget(GridTile tile)
-    {
-        timeRemaining = Mathf.Min(puzzleTime, timeRemaining + 3f);
-        if (AudioManager.Instance != null) AudioManager.Instance.PlaySfx(GameState.Instance.sfxUiConfirm, 0.7f);
-
-        int c = tile.x, r = tile.y;
-        grid[c, r] = null;
-        roles[c, r] = -1;
-
-        tile.OnClicked -= HandleTileClicked;
-        tile.Pulse(1.4f, 0.2f);
-        Destroy(tile.gameObject, 0.25f);
-
-        StartCoroutine(ApplyGravityRoutine());
-    }
-
-    private IEnumerator ApplyGravityRoutine()
-    {
-        isGravityRunning = true;
-        bool moved = true;
-
-        int[] excludeRoles = { BRACE, CORE };
-
-        while (moved)
-        {
-            moved = false;
-
-            if (ApplyGravityStep(excludeRoles))
+            scan += dt;
+            int next = scanFrame;
+            while (next < ScanFrameTime.Length - 1 && scan >= ScanFrameTime[next + 1]) next++;
+            if (next != scanFrame || IsRevealed)
             {
-                moved = true;
-                UpdateCriticalStates();
-                yield return new WaitForSeconds(0.13f);
-            }
-        }
-
-        UpdateCriticalStates();
-        CheckBoardState();
-        isGravityRunning = false;
-    }
-
-    private bool ApplyGravityStep(int[] excludeRoles)
-    {
-        bool anyMoved = false;
-
-        for (int c = 0; c < columns; c++)
-        {
-            for (int r = rows - 2; r >= 0; r--)
-            {
-                if (IsInBounds(c, r) && grid[c, r] != null)
+                scanFrame = next;
+                shell.sprite = SpriteFor(IsRevealed ? "empty" : $"scan{scanFrame}");
+                foreach (var p in occupied)
                 {
-                    int role = roles[c, r];
-                    bool isExcluded = false;
+                    var v = views[p.x, p.y];
+                    v.visibility.alpha = 283f + 70.9f * p.y - 27f > RevealLine[scanFrame] ? 1 : 0;
 
-                    if (excludeRoles != null)
-                    {
-                        foreach (int excludedRole in excludeRoles)
-                        {
-                            if (role == excludedRole)
-                            {
-                                isExcluded = true;
-                                break;
-                            }
-                        }
-                    }
-
-                    if (!isExcluded && IsInBounds(c, r + 1) && grid[c, r + 1] == null && roles[c, r + 1] == -1)
-                    {
-                        grid[c, r + 1] = grid[c, r];
-                        roles[c, r + 1] = roles[c, r];
-                        grid[c, r] = null;
-                        roles[c, r] = -1;
-
-                        grid[c, r + 1].Init(c, r + 1, roles[c, r + 1]);
-                        grid[c, r + 1].MoveTo(GetAnchoredPos(c, r + 1), 0.12f);
-
-                        anyMoved = true;
-                    }
                 }
             }
         }
-
-        return anyMoved;
-    }
-
-    private bool IsInBounds(int c, int r)
-    {
-        return c >= 0 && c < columns && r >= 0 && r < rows;
-    }
-
-    private void CheckBoardState()
-    {
-        for (int c = 0; c < columns; c++)
+        else if (Board.Advance(dt) == Result.Overloaded)
         {
-            if (IsInBounds(c, rows - 1) && roles[c, rows - 1] == CORE)
+            Complete(false, "SUPPORT FAILED", Board.FailureSite);
+            return;
+        }
+        foreach (var p in occupied)
+        {
+            var v = views[p.x, p.y];
+            if (v.visibility.alpha == 0) continue;
+            var cell = Board.At(p);
+            if (!cell.UnderLoad && (v.effectTime < 0f || v.effectTime >= .31f)) continue;
+            v.effectTime += dt;
+            DrawTile(p, v);
+        }
+        RefreshReadout();
+    }
+
+    protected override void OnTimerTick(float normalized, float remaining)
+    {
+        if (remaining <= 0f) FailFromFuse();
+    }
+
+    // The arena may own a separate fuse. Both time limits use the same failure presentation.
+    public void FailFromFuse()
+    {
+        if (!ending && IsRunning) Complete(false, "FUSE EXPIRED", null);
+    }
+
+    private void HandleTile(UITile input)
+    {
+        if (!CanAcceptInput() || !IsRevealed || ending || input is not GridTile tile) return;
+        var view = views[tile.x, tile.y];
+        if (view?.tile != tile) return;
+        Apply(new Vector2Int(tile.x, tile.y));
+    }
+
+    private void Apply(Vector2Int p)
+    {
+        var node = Board.At(p);
+        bool wasCut = node?.role == Role.Cut;
+        var result = Board.Apply(p);
+        if (result == Result.Cut || result == Result.Braced || result == Result.Cleared)
+        {
+            var view = views[p.x, p.y];
+            view.effect = wasCut ? Result.Cut : Result.Braced;
+            view.effectTime = 0f;
+            DrawTile(p, view);
+            PlayRotateSound();
+            if (result == Result.Cleared)
             {
-                TriggerCollapse();
-                return;
+                finalEffect = view;
+                Complete(true, "CONTROLLED DEMOLITION", null);
             }
         }
+        else if (result == Result.HitCore || result == Result.LostBearing || result == Result.Overloaded)
+            Complete(false, result == Result.HitCore ? "GOLD CORE STRUCK" :
+                result == Result.LostBearing ? "LOAD PATH SEVERED" : "SUPPORT FAILED", Board.FailureSite);
+        RefreshReadout();
+    }
 
-        if (safeRemoved >= safeTotal && !collapsed)
+    private void Complete(bool passed, string message, Vector2Int? failedAt)
+    {
+        if (ending || isSolved || isTimedOut) return;
+        ending = true;
+        collapse = 0f;
+        TowerGuide = passed ? "Gold cores held through the final brace." : "The tower came down before it was safe.";
+        TowerStatus = message;
+        if (failedAt.HasValue)
         {
-            Solve();
+            debris.rectTransform.anchoredPosition = CellPosition(failedAt.Value);
+            debris.sprite = SpriteFor("burst0");
+            debris.gameObject.SetActive(true);
         }
+        SyncPrefabText();
+        // Latch on the accepted input, not when the cosmetic sequence ends.
+        if (passed) Solve();
+        else TimeOut();
     }
 
-    private void TriggerCollapse()
+    private void PaintCollapse(float dt)
     {
-        if (collapsed) return;
-        collapsed = true;
-        resolving = true;
-        StartCoroutine(CollapseRoutine());
-    }
-
-    private IEnumerator CollapseRoutine()
-    {
-        if (instructionText != null) instructionText.text = "CORE HIT THE GROUND! STRUCTURE COLLAPSED!";
-
-        if (collapseFrames != null && collapseFrames.Length > 0 && gridContainer != null)
+        collapse += dt;
+        if (debris.gameObject.activeSelf)
         {
-            var burstGo = new GameObject("CollapseBurst", typeof(RectTransform));
-            var brt = burstGo.transform as RectTransform;
-            brt.SetParent(gridContainer.parent != null ? gridContainer.parent : gridContainer, false);
-            brt.anchorMin = Vector2.zero; brt.anchorMax = Vector2.one;
-            brt.offsetMin = Vector2.zero; brt.offsetMax = Vector2.zero;
-            var img = burstGo.AddComponent<Image>();
-            img.raycastTarget = false;
-            var a = burstGo.AddComponent<UISpriteSheetAnimator>();
-                        a.PlaySet(collapseFrames, 12f, false, () => {
-                            if (burstGo != null) Object.Destroy(burstGo);
-                        });
+            debris.sprite = SpriteFor($"burst{Mathf.Min(5, (int)(collapse * 25f))}");
+            if (collapse >= .24f) debris.gameObject.SetActive(false);
         }
-
-        yield return Shake(gridContainer, 0.8f, 20f);
-        yield return new WaitForSeconds(0.3f);
-        TimeOut();
-    }
-
-    private IEnumerator Shake(Transform target, float duration, float magnitude)
-    {
-        if (target == null) yield break;
-        Vector3 origin = target.localPosition;
-        float t = 0f;
-        while (t < duration)
+        if (collapse < .16f)
         {
-            t += Time.deltaTime;
-            float dx = (float)(rng.NextDouble() * 2 - 1) * magnitude;
-            float dy = (float)(rng.NextDouble() * 2 - 1) * magnitude;
-            target.localPosition = origin + new Vector3(dx, dy, 0f);
-            yield return null;
+            if (finalEffect != null)
+            {
+                finalEffect.effectTime += dt;
+                DrawTile(new Vector2Int(finalEffect.tile.x, finalEffect.tile.y), finalEffect);
+            }
+            return;
         }
-        target.localPosition = origin;
+        tileLayer.gameObject.SetActive(false);
+        shell.sprite = SpriteFor($"fall{Mathf.Min(7, (int)((collapse - .16f) * 9.7f))}");
     }
 
-    private void UpdateProgress()
+    private void DrawTile(Vector2Int p, TileVisual v)
     {
-        if (progressText != null)
-            progressText.text = "SUPPORTS REMOVED: " + safeRemoved + " / " + safeTotal;
+        var cell = Board.At(p);
+        if (cell.removed && v.effectTime >= .25f)
+        {
+            if (v.tile.gameObject.activeSelf) v.tile.gameObject.SetActive(false);
+            return;
+        }
+        string art, mark = "";
+        Color ink = Color.white;
+        float phase = Time.time;
+        v.edge.gameObject.SetActive(cell.UnderLoad);
+        if (cell.removed)
+        {
+            art = $"remove{Mathf.Clamp((int)(v.effectTime * 24f), 0, 5)}";
+        }
+        else if (cell.UnderLoad)
+        {
+            float fraction = Mathf.Clamp01(cell.durability / Board.warningTime);
+            art = $"crack{Mathf.Clamp((int)((1f - fraction) * 7.99f), 0, 7)}";
+            mark = "!" + Mathf.CeilToInt(cell.durability);
+            ink = WarningAccent;
+            v.edge.sprite = SpriteFor("warning");
+            v.edge.color = new Color(1f, .83f, .72f, .12f + .29f * (.5f + .5f * Mathf.Sin(phase * 12f)));
+        }
+        else switch (cell.role)
+        {
+            case Role.Cut:
+                art = "cut";
+                mark = cell.transferTo.Value.x > p.x ? ">" : "<";
+                ink = CutAccent;
+                break;
+            case Role.Core: art = "core"; mark = "G"; ink = GoldAccent; break;
+            case Role.Foundation: art = "support"; mark = "="; ink = BearingAccent; break;
+            case Role.Frame: art = "support"; break;
+            default:
+                art = cell.braced ? "reinforced" : "support";
+                mark = cell.braced ? "" : cell.essentialJoint ? "+" :
+                    cell.bearingBelow.Value.x > p.x ? ">" : cell.bearingBelow.Value.x < p.x ? "<" : "I";
+                ink = BearingAccent;
+                if (cell.braced && v.effectTime >= 0f && v.effectTime < .30f && v.effect == Result.Braced)
+                    art = $"brace{Mathf.Min(5, (int)(v.effectTime * 20f))}";
+                break;
+        }
+        v.tile.Image.sprite = SpriteFor(art);
+        if (v.mark.text != mark) v.mark.text = mark;
+        v.mark.color = ink;
+    }
+
+    private void RefreshReadout()
+    {
+        if (ending) return;
+        TowerGuide = !IsRevealed ? "Scanning the tower. Find the gold cores." :
+            "Cut cyan arrows. Tap flashing joints to brace. Keep gold cores intact.";
+        TowerStatus = !IsRevealed ? "STRUCTURAL SCAN" :
+            $"Cuts left {Board.CutsLeft}   |   Gold cores {Board.cores.Count}   |   Brace alerts {Board.ActiveWarnings}";
+        SyncPrefabText();
+    }
+
+    private void SyncPrefabText()
+    {
+        if (instructionText != null && instructionText.text != TowerGuide) instructionText.text = TowerGuide;
+        if (progressText != null && progressText.text != TowerStatus) progressText.text = TowerStatus;
     }
 
     public override void AutoSolveChunk()
     {
-        if (isSolved || isTimedOut || collapsed || isGravityRunning || grid == null) return;
+        if (!CanAcceptInput() || !IsRevealed || ending || Board == null) return;
+        Vector2Int? urgent = null;
+        float least = float.PositiveInfinity;
+        foreach (var p in Board.joints)
+        {
+            var joint = Board.At(p);
+            if (joint.UnderLoad && joint.durability < least) { least = joint.durability; urgent = p; }
+        }
+        if (urgent.HasValue) { Apply(urgent.Value); return; }
+        foreach (var p in Board.cuts)
+            if (!Board.At(p).removed) { Apply(p); return; }
+    }
 
-        List<GridTile> safest = new List<GridTile>();
-        List<GridTile> risky = new List<GridTile>();
-        List<GridTile> nuggets = new List<GridTile>();
+    private static Vector2 CellPosition(Vector2Int p) =>
+        new(184f + 72.05f * p.x - .5f * TowerSize.x, .5f * TowerSize.y - (283f + 70.9f * p.y));
 
-        for (int c = 0; c < columns; c++)
-        {
-            for (int r = 0; r < rows; r++)
-            {
-                if (grid[c, r] != null)
-                {
-                    if (roles[c, r] == NORMAL) safest.Add(grid[c, r]);
-                    else if (roles[c, r] == CRITICAL) risky.Add(grid[c, r]);
-                    else if (roles[c, r] == GOLD_NUGGET) nuggets.Add(grid[c, r]);
-                }
-            }
-        }
+    private static Sprite SpriteFor(string key)
+    {
+        if (!Art.TryGetValue(key, out var sprite)) Art[key] = sprite = Resources.Load<Sprite>("CollapseTower/" + key);
+        return sprite;
+    }
 
-        if (nuggets.Count > 0 && rng.Next(0, 10) < 3)
-        {
-            CollectNugget(nuggets[rng.Next(nuggets.Count)]);
-        }
-        else if (safest.Count > 0)
-        {
-            RemoveSafe(safest[rng.Next(safest.Count)]);
-        }
-        else if (risky.Count > 0)
-        {
-            foreach (var t in risky)
-            {
-                bool hasCatch = false;
-                for (int rr = t.y + 1; rr < rows; rr++)
-                {
-                    if (roles[t.x, rr] != -1) { hasCatch = true; break; }
-                }
-                if (hasCatch) { RemoveSafe(t); return; }
-            }
-            RemoveSafe(risky[rng.Next(risky.Count)]);
-        }
+    private static Image Picture(RectTransform parent, string name, Vector2 position, Vector2 size, Sprite sprite)
+    {
+        var image = RectAt(parent, name, position, size).gameObject.AddComponent<Image>();
+        image.sprite = sprite;
+        image.raycastTarget = false;
+        return image;
+    }
+
+    private static RectTransform RectAt(Transform parent, string name, Vector2 position, Vector2 size)
+    {
+        var rt = new GameObject(name, typeof(RectTransform)).GetComponent<RectTransform>();
+        rt.SetParent(parent, false);
+        Center(rt, position, size);
+        return rt;
+    }
+
+    private static void Center(RectTransform rt, Vector2 position, Vector2 size)
+    {
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(.5f, .5f);
+        rt.anchoredPosition = position;
+        rt.localRotation = Quaternion.identity;
+        rt.localScale = Vector3.one;
+        rt.sizeDelta = size;
     }
 }
+

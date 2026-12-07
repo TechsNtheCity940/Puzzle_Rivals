@@ -115,7 +115,7 @@ MonoBehaviour:
   m_linkedTextComponent: {fileID: 0}
   parentLinkedComponent: {fileID: 0}
   m_enableKerning: 0
-  m_ActiveFontFeatures: 6e72656b
+  m_ActiveFontFeatures: 6e72656bu
   m_enableExtraPadding: 0
   checkPaddingRequired: 0
   m_isRichText: 1
@@ -252,7 +252,7 @@ MonoBehaviour:
   m_linkedTextComponent: {fileID: 0}
   parentLinkedComponent: {fileID: 0}
   m_enableKerning: 0
-  m_ActiveFontFeatures: 6e72656b
+  m_ActiveFontFeatures: 6e72656bu
   m_enableExtraPadding: 0
   checkPaddingRequired: 0
   m_isRichText: 1
@@ -363,10 +363,14 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d36ddc1132b356e42999481800157097, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CollapseGridPuzzle
-  puzzleName: 
+  puzzleName: Collapse Grid
   puzzleTime: 30
   isSolved: 0
   isTimedOut: 0
+  isPlayerControlled: 1
+  isInteractable: 1
+  isInverted: 0
+  freezeTimer: 0
   inputEnabled: 1
   allowAutomatedInput: 0
   difficulty: 1
@@ -375,30 +379,61 @@ MonoBehaviour:
   flashColor: {r: 1, g: 0, b: 0, a: 1}
   flashDuration: 0.1
   normalFrames:
-  - {fileID: -1798173498, guid: 986abd83a7830ac4c8beee257a343bd3, type: 3}
-  - {fileID: -481446163, guid: 986abd83a7830ac4c8beee257a343bd3, type: 3}
+  - {fileID: 21300000, guid: df6b0439213ae8c4a84fbe3c4922d9cd, type: 3}
+  - {fileID: 21300000, guid: 184ce4a969bd9824cb80302939f38e8a, type: 3}
+  - {fileID: 21300000, guid: 7134db5d689fab44aa235dcb27ff8e34, type: 3}
+  - {fileID: 21300000, guid: 41eb23ad3f5f6ba4498a8415cb25aa2b, type: 3}
+  - {fileID: 21300000, guid: df2784e27b0a04d4181378079d8463f3, type: 3}
+  - {fileID: 21300000, guid: 7b2e458aa4e5f204daa49f82a4e3be2d, type: 3}
+  - {fileID: 21300000, guid: 3f8a7594b68a92c4686454ac0232c560, type: 3}
+  - {fileID: 21300000, guid: 731a00c9fcfc1d24bb51c4375ee8a259, type: 3}
   coreFrames:
-  - {fileID: -948306720, guid: 4d215bbe5597dfb48bdb1ffe66843a0e, type: 3}
-  - {fileID: 381328382, guid: 4d215bbe5597dfb48bdb1ffe66843a0e, type: 3}
+  - {fileID: 21300000, guid: c856f8bb598883a48812961a2045aab3, type: 3}
+  - {fileID: 21300000, guid: 7bfdf3bab8b9d434ca3b32d667541688, type: 3}
+  - {fileID: 21300000, guid: e73fd464c15c61043ae8e2c2fb09c6e1, type: 3}
+  - {fileID: 21300000, guid: 7ee730c92d6fd444f9b7b32055982d98, type: 3}
+  - {fileID: 21300000, guid: 2ab48a78e444c5f4a97abd088913d366, type: 3}
+  - {fileID: 21300000, guid: 9c6873e2e10089f49a6a31a4f925cf4d, type: 3}
+  - {fileID: 21300000, guid: 38280004a5a59ad429473f2a845a18b4, type: 3}
+  - {fileID: 21300000, guid: 36b1b7f3f8e42e24d9a5054412596822, type: 3}
   criticalFrames:
-  - {fileID: -3519233512853399723, guid: cb8133b4fbed2944b97e918b42721a11, type: 3}
-  - {fileID: -1550855802390782822, guid: cb8133b4fbed2944b97e918b42721a11, type: 3}
+  - {fileID: 21300000, guid: 26f560900f6a5304a9140d73e88cd915, type: 3}
+  - {fileID: 21300000, guid: 254a7aa4a31203d4da5da5fe83650cf3, type: 3}
+  - {fileID: 21300000, guid: 34b791866ce1b814bb9fc0ff712ff7e6, type: 3}
+  - {fileID: 21300000, guid: afde359cbd241844d9d246f018ae5ca0, type: 3}
+  - {fileID: 21300000, guid: f85c16648247c6a499526b5d9a6331b7, type: 3}
+  - {fileID: 21300000, guid: 4cbc822ce44b7d94f83485a01d01502c, type: 3}
+  - {fileID: 21300000, guid: 49974f2d5721d3c49ade6b0274d66a5c, type: 3}
+  - {fileID: 21300000, guid: a72be570b7d2a6e4db56b6300e648107, type: 3}
   braceFrames:
-  - {fileID: -1585616311, guid: a2a4c8cb860658e4b9c374812cd991b3, type: 3}
-  - {fileID: -1596461739, guid: a2a4c8cb860658e4b9c374812cd991b3, type: 3}
+  - {fileID: 21300000, guid: c0bb0ebd35f1a03498b93f49c0bc92a5, type: 3}
+  - {fileID: 21300000, guid: a98299f4189fe3d479f6d1223a03d44f, type: 3}
+  - {fileID: 21300000, guid: 8d3e0ae756e485d42a8d187ae5e58cee, type: 3}
+  - {fileID: 21300000, guid: a662c800614d88a438734eb63088720e, type: 3}
+  - {fileID: 21300000, guid: a244a928f67b60e4f8da2a34c26cec67, type: 3}
+  - {fileID: 21300000, guid: 36e0443e461ffca4ca20257af49a920d, type: 3}
+  - {fileID: 21300000, guid: e7881a815d810c547994d8c24cb4ed92, type: 3}
+  - {fileID: 21300000, guid: caf32ee95b9a72440a6b025f59dd2c50, type: 3}
   removeFrames:
-  - {fileID: 4168031793360866755, guid: 192077b63ca0fc04fb1e1633ea32c1a8, type: 3}
-  - {fileID: -9190608522935272200, guid: 192077b63ca0fc04fb1e1633ea32c1a8, type: 3}
-  - {fileID: -2111309770616346844, guid: 192077b63ca0fc04fb1e1633ea32c1a8, type: 3}
+  - {fileID: 21300000, guid: 3acbad17098719d4480d370348c8a2c3, type: 3}
+  - {fileID: 21300000, guid: 0b669769a90c9804ab53bce326bc9839, type: 3}
+  - {fileID: 21300000, guid: 2bf168f7f7f3fc74e909be32ce354d5d, type: 3}
+  - {fileID: 21300000, guid: 94a69e041c3e9484b8e732d9d6ba0b8c, type: 3}
+  - {fileID: 21300000, guid: dbb9e47ebbdb7cf44bfcd587fd7123d0, type: 3}
+  - {fileID: 21300000, guid: ebee714f549299446937f645bc036795, type: 3}
+  - {fileID: 21300000, guid: a7e1537ffb185c14eaebe2b195ee2cdf, type: 3}
+  - {fileID: 21300000, guid: aaf6d83b126b4834db94cba672df54d7, type: 3}
+  - {fileID: 21300000, guid: 4de142ad5bedbd34188d5d680b5ae562, type: 3}
+  - {fileID: 21300000, guid: f28a1bd56af946c409c19fe0480eeaf0, type: 3}
   collapseFrames:
-  - {fileID: 4180145689896528900, guid: e6b0af17c3b499148b58f8d661873225, type: 3}
-  - {fileID: -7730299699740769969, guid: e6b0af17c3b499148b58f8d661873225, type: 3}
-  - {fileID: 2864750851108267264, guid: e6b0af17c3b499148b58f8d661873225, type: 3}
-  - {fileID: 3935469673972733701, guid: e6b0af17c3b499148b58f8d661873225, type: 3}
-  - {fileID: -2365375251607833420, guid: e6b0af17c3b499148b58f8d661873225, type: 3}
-  - {fileID: -8544961486982654845, guid: e6b0af17c3b499148b58f8d661873225, type: 3}
-  - {fileID: 7211575782331778027, guid: e6b0af17c3b499148b58f8d661873225, type: 3}
-  - {fileID: -3310887375297896721, guid: e6b0af17c3b499148b58f8d661873225, type: 3}
+  - {fileID: 21300000, guid: b889538c6a672ce4dbfe77f3acb23d61, type: 3}
+  - {fileID: 21300000, guid: 3c8c5779812a5444b941d8d48e353dd3, type: 3}
+  - {fileID: 21300000, guid: afe8bd250b596704fa755b114e5729e9, type: 3}
+  - {fileID: 21300000, guid: a4ae71986ef55d94e850d4621718fc90, type: 3}
+  - {fileID: 21300000, guid: d6787d388f0c5a048802d243ac079556, type: 3}
+  - {fileID: 21300000, guid: 186630bebeffda64585689556f0608d5, type: 3}
+  - {fileID: 21300000, guid: e609d2bbf9a6cf24f865a224bb439c29, type: 3}
+  - {fileID: 21300000, guid: 99087e1ff6cb1834baf2a293fec944fe, type: 3}
   progressText: {fileID: 2447018400378020199}
   instructionText: {fileID: 102700525759023715}
   columns: 8
@@ -600,7 +635,7 @@ MonoBehaviour:
   m_linkedTextComponent: {fileID: 0}
   parentLinkedComponent: {fileID: 0}
   m_enableKerning: 0
-  m_ActiveFontFeatures: 6e72656b
+  m_ActiveFontFeatures: 6e72656bu
   m_enableExtraPadding: 0
   checkPaddingRequired: 0
   m_isRichText: 1

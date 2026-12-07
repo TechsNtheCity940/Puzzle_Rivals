@@ -51,6 +51,16 @@ public class MainMenuController : MonoBehaviour
             mainMenuRoot.blocksRaycasts = false;
         }
 
+        EnsurePracticeControls();
+        if (mainMenuRoot != null) RivalNoticePanel.Attach(mainMenuRoot.transform as RectTransform, RivalNoticeSurface.MainMenu, gate: mainMenuRoot);
+        NeonMenuButton.Apply(btnPractice, "practice");
+        NeonMenuButton.Apply(btnProfile, "profile");
+        NeonMenuButton.Apply(btnStore, "store");
+        NeonMenuButton.Apply(btnSeasonPass, "season-pass");
+        NeonMenuButton.Apply(practiceFFAButton, "btnFfa", true);
+        NeonMenuButton.Apply(practiceBVBButton, "btnBvb", true);
+        NeonMenuButton.Apply(backToMainMenuButton, "back", true);
+
         // Initialize practice mode panel hidden
         if (practiceModeRoot != null)
         {
@@ -89,6 +99,104 @@ public class MainMenuController : MonoBehaviour
         {
             GameState.Instance.currentMode = GameState.Mode.FFA;
         }
+    }
+
+    // The startup scene predates the serialized Practice controls. Keep its
+    // authored menu intact and supply the missing controls at runtime.
+    private void EnsurePracticeControls()
+    {
+        if (btnPlay == null || mainMenuRoot == null) return;
+        if (btnPractice != null && practiceModeRoot != null &&
+            practiceFFAButton != null && practiceBVBButton != null &&
+            backToMainMenuButton != null) return;
+        if (practiceModeRoot != null) return; // Do not replace an authored panel.
+
+        if (btnPractice == null)
+        {
+            btnPractice = CreatePracticeButton(btnPlay.transform.parent, "PracticeButton", "PRACTICE", 320f, 100f);
+            btnPractice.transform.SetSiblingIndex(btnPlay.transform.GetSiblingIndex() + 1);
+        }
+
+        var panel = new GameObject("PracticeModeScreen", typeof(RectTransform), typeof(Image), typeof(CanvasGroup));
+        var panelRect = (RectTransform)panel.transform;
+        panelRect.SetParent(mainMenuRoot.transform.parent, false);
+        panelRect.anchorMin = Vector2.zero;
+        panelRect.anchorMax = Vector2.one;
+        panelRect.offsetMin = Vector2.zero;
+        panelRect.offsetMax = Vector2.zero;
+        panel.GetComponent<Image>().color = new Color32(17, 16, 31, 255);
+        practiceModeRoot = panel.GetComponent<CanvasGroup>();
+        var arena = NeonMenuButton.PracticeBackdrop();
+        if (arena != null)
+        {
+            var backdrop = new GameObject("ArenaBackdrop", typeof(RectTransform), typeof(RawImage));
+            var area = (RectTransform)backdrop.transform;
+            area.SetParent(panelRect, false);
+            area.anchorMin = Vector2.zero;
+            area.anchorMax = Vector2.one;
+            area.offsetMin = area.offsetMax = Vector2.zero;
+            var image = backdrop.GetComponent<RawImage>();
+            image.texture = arena;
+            image.color = new Color32(112, 112, 135, 255);
+            image.raycastTarget = false;
+        }
+
+        var stack = new GameObject("PracticeOptions", typeof(RectTransform), typeof(VerticalLayoutGroup));
+        var stackRect = (RectTransform)stack.transform;
+        stackRect.SetParent(panelRect, false);
+        stackRect.anchorMin = stackRect.anchorMax = new Vector2(0.5f, 0.5f);
+        stackRect.sizeDelta = new Vector2(610f, 572f);
+        var layout = stack.GetComponent<VerticalLayoutGroup>();
+        layout.childAlignment = TextAnchor.MiddleCenter;
+        layout.childControlWidth = layout.childControlHeight = false;
+        layout.childForceExpandWidth = layout.childForceExpandHeight = false;
+        layout.spacing = 22f;
+
+        var heading = CreatePracticeLabel(stackRect, "PracticeHeading", "PRACTICE VS. BOTS", 44f);
+        heading.rectTransform.sizeDelta = new Vector2(500f, 76f);
+        practiceFFAButton = CreatePracticeButton(stackRect, "PracticeFFAButton", "FREE-FOR-ALL", 510f, 132f);
+        practiceBVBButton = CreatePracticeButton(stackRect, "PracticeBVBButton", "BRAIN VS. BRAIN", 510f, 132f);
+        backToMainMenuButton = CreatePracticeButton(stackRect, "PracticeBackButton", "BACK", 310f, 94f);
+    }
+
+    private Button CreatePracticeButton(Transform parent, string name, string label, float width, float height)
+    {
+        var control = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button));
+        var rect = (RectTransform)control.transform;
+        rect.SetParent(parent, false);
+        rect.sizeDelta = new Vector2(width, height);
+        var art = control.GetComponent<Image>();
+        art.color = new Color32(65, 38, 102, 255);
+        var button = control.GetComponent<Button>();
+        button.targetGraphic = art;
+        var colors = button.colors;
+        colors.normalColor = Color.white;
+        colors.highlightedColor = new Color32(250, 226, 255, 255);
+        colors.selectedColor = colors.highlightedColor;
+        colors.pressedColor = new Color32(169, 136, 215, 255);
+        button.colors = colors;
+        var text = CreatePracticeLabel(rect, "Label", label, 36f);
+        text.rectTransform.anchorMin = Vector2.zero;
+        text.rectTransform.anchorMax = Vector2.one;
+        text.rectTransform.offsetMin = new Vector2(12f, 0f);
+        text.rectTransform.offsetMax = new Vector2(-12f, 0f);
+        return button;
+    }
+
+    private TextMeshProUGUI CreatePracticeLabel(Transform parent, string name, string label, float size)
+    {
+        var holder = new GameObject(name, typeof(RectTransform), typeof(TextMeshProUGUI));
+        holder.transform.SetParent(parent, false);
+        var text = holder.GetComponent<TextMeshProUGUI>();
+        text.text = label;
+        var template = mainMenuRoot.GetComponentInChildren<TMP_Text>(true);
+        if (template != null && template.font != null) text.font = template.font;
+        text.fontSize = size;
+        text.alignment = TextAlignmentOptions.Center;
+        text.fontStyle = FontStyles.Bold;
+        text.color = Color.white;
+        text.raycastTarget = false;
+        return text;
     }
 
     private void SetupButton(Button button, UnityEngine.Events.UnityAction callback)
@@ -199,6 +307,7 @@ public class MainMenuController : MonoBehaviour
     {
         if (GameState.Instance != null)
         {
+            GameState.Instance.isPracticeMode = false;
             Debug.Log("Opening mode select.");
             UnityEngine.SceneManagement.SceneManager.LoadScene("ModeSelect");
         }
@@ -206,6 +315,7 @@ public class MainMenuController : MonoBehaviour
 
     private void ShowPracticeModeSelection()
     {
+        if (practiceModeRoot == null) return;
         Debug.Log("Showing practice mode selection.");
         
         if (mainMenuRoot != null)
@@ -251,12 +361,6 @@ public class MainMenuController : MonoBehaviour
             Debug.Log($"Starting practice match with mode: {mode}");
             GameState.Instance.currentMode = mode;
             GameState.Instance.isPracticeMode = true;
-        }
-
-        // Enable bot players by setting this flag in NetManager
-        if (NetManager.Instance != null)
-        {
-            NetManager.Instance.quickMatchNoLivePlayers = true;
         }
 
         // Load the match scene directly - will populate with bots

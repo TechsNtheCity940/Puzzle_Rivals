@@ -1,0 +1,444 @@
+{
+  "items": [
+    {
+      "id": "frame-basic-01",
+      "slot": "frame",
+      "nativeId": 0
+    },
+    {
+      "id": "frame-basic-02",
+      "slot": "frame",
+      "nativeId": 1
+    },
+    {
+      "id": "frame-basic-03",
+      "slot": "frame",
+      "nativeId": 2
+    },
+    {
+      "id": "frame-uncommon-01",
+      "slot": "frame",
+      "nativeId": 3
+    },
+    {
+      "id": "frame-uncommon-02",
+      "slot": "frame",
+      "nativeId": 4
+    },
+    {
+      "id": "frame-uncommon-03",
+      "slot": "frame",
+      "nativeId": 5
+    },
+    {
+      "id": "frame-rare-01",
+      "slot": "frame",
+      "nativeId": 6
+    },
+    {
+      "id": "frame-rare-02",
+      "slot": "frame",
+      "nativeId": 7
+    },
+    {
+      "id": "frame-rare-03",
+      "slot": "frame",
+      "nativeId": 8
+    },
+    {
+      "id": "frame-epic-01",
+      "slot": "frame",
+      "nativeId": 9
+    },
+    {
+      "id": "frame-epic-02",
+      "slot": "frame",
+      "nativeId": 10
+    },
+    {
+      "id": "frame-epic-03",
+      "slot": "frame",
+      "nativeId": 11
+    },
+    {
+      "id": "frame-legendary-01",
+      "slot": "frame",
+      "nativeId": 12
+    },
+    {
+      "id": "frame-legendary-02",
+      "slot": "frame",
+      "nativeId": 13
+    },
+    {
+      "id": "frame-legendeayr-03",
+      "slot": "frame",
+      "nativeId": 14
+    },
+    {
+      "id": "frame-grandmaster-01",
+      "slot": "frame",
+      "nativeId": 15
+    },
+    {
+      "id": "frame-grandmaster-02",
+      "slot": "frame",
+      "nativeId": 16
+    },
+    {
+      "id": "frame-grandmaster-03",
+      "slot": "frame",
+      "nativeId": 17
+    },
+    {
+      "id": "frame-auroraeliteframes1",
+      "slot": "frame",
+      "nativeId": 18
+    },
+    {
+      "id": "frame-infernoeliteframes1",
+      "slot": "frame",
+      "nativeId": 19
+    },
+    {
+      "id": "frame-novaeliteframes1",
+      "slot": "frame",
+      "nativeId": 20
+    },
+    {
+      "id": "frame-obsidianeliteframes1",
+      "slot": "frame",
+      "nativeId": 21
+    },
+    {
+      "id": "nameplate-basic-01",
+      "slot": "nameplate",
+      "nativeId": 0
+    },
+    {
+      "id": "nameplate-basic-02",
+      "slot": "nameplate",
+      "nativeId": 1
+    },
+    {
+      "id": "nameplate-basic-03",
+      "slot": "nameplate",
+      "nativeId": 2
+    },
+    {
+      "id": "nameplate-basic-04",
+      "slot": "nameplate",
+      "nativeId": 3
+    },
+    {
+      "id": "nameplate-uncommon-01",
+      "slot": "nameplate",
+      "nativeId": 4
+    },
+    {
+      "id": "nameplate-uncommon-02",
+      "slot": "nameplate",
+      "nativeId": 5
+    },
+    {
+      "id": "nameplate-uncommon-03",
+      "slot": "nameplate",
+      "nativeId": 6
+    },
+    {
+      "id": "nameplate-uncommon-04",
+      "slot": "nameplate",
+      "nativeId": 7
+    },
+    {
+      "id": "nameplate-rare-01",
+      "slot": "nameplate",
+      "nativeId": 8
+    },
+    {
+      "id": "nameplate-rare-02",
+      "slot": "nameplate",
+      "nativeId": 9
+    },
+    {
+      "id": "nameplate-rare-03",
+      "slot": "nameplate",
+      "nativeId": 10
+    },
+    {
+      "id": "nameplate-rare-04",
+      "slot": "nameplate",
+      "nativeId": 11
+    },
+    {
+      "id": "nameplate-epic-01",
+      "slot": "nameplate",
+      "nativeId": 12
+    },
+    {
+      "id": "nameplate-epic-02",
+      "slot": "nameplate",
+      "nativeId": 13
+    },
+    {
+      "id": "nameplate-epic-03",
+      "slot": "nameplate",
+      "nativeId": 14
+    },
+    {
+      "id": "nameplate-epic-04",
+      "slot": "nameplate",
+      "nativeId": 15
+    },
+    {
+      "id": "nameplate-legendary-01",
+      "slot": "nameplate",
+      "nativeId": 16
+    },
+    {
+      "id": "nameplate-legendary-02",
+      "slot": "nameplate",
+      "nativeId": 17
+    },
+    {
+      "id": "nameplate-legendary-03",
+      "slot": "nameplate",
+      "nativeId": 18
+    },
+    {
+      "id": "nameplate-legendary-04",
+      "slot": "nameplate",
+      "nativeId": 19
+    },
+    {
+      "id": "nameplate-grandmaster-01",
+      "slot": "nameplate",
+      "nativeId": 20
+    },
+    {
+      "id": "nameplate-grandmaster-02",
+      "slot": "nameplate",
+      "nativeId": 21
+    },
+    {
+      "id": "nameplate-grandmaster-03",
+      "slot": "nameplate",
+      "nativeId": 22
+    },
+    {
+      "id": "nameplate-grandmaster-04",
+      "slot": "nameplate",
+      "nativeId": 23
+    },
+    {
+      "id": "banner-basic-01",
+      "slot": "banner",
+      "nativeId": 0
+    },
+    {
+      "id": "banner-basic-02",
+      "slot": "banner",
+      "nativeId": 1
+    },
+    {
+      "id": "banner-uncommon-01",
+      "slot": "banner",
+      "nativeId": 2
+    },
+    {
+      "id": "banner-uncommon-02",
+      "slot": "banner",
+      "nativeId": 3
+    },
+    {
+      "id": "banner-rare-01",
+      "slot": "banner",
+      "nativeId": 4
+    },
+    {
+      "id": "banner-rare-02",
+      "slot": "banner",
+      "nativeId": 5
+    },
+    {
+      "id": "banner-epic-01",
+      "slot": "banner",
+      "nativeId": 6
+    },
+    {
+      "id": "banner-epic-02",
+      "slot": "banner",
+      "nativeId": 7
+    },
+    {
+      "id": "banner-legendary-01",
+      "slot": "banner",
+      "nativeId": 8
+    },
+    {
+      "id": "banner-legendary-02",
+      "slot": "banner",
+      "nativeId": 9
+    },
+    {
+      "id": "banner-grandmaster-01",
+      "slot": "banner",
+      "nativeId": 10
+    },
+    {
+      "id": "banner-grandmaster-02",
+      "slot": "banner",
+      "nativeId": 11
+    },
+    {
+      "id": "background-basic-01",
+      "slot": "background",
+      "nativeId": 0
+    },
+    {
+      "id": "background-basic-02",
+      "slot": "background",
+      "nativeId": 1
+    },
+    {
+      "id": "background-basic-03",
+      "slot": "background",
+      "nativeId": 2
+    },
+    {
+      "id": "background-basic-04",
+      "slot": "background",
+      "nativeId": 3
+    },
+    {
+      "id": "background-uncommon-01",
+      "slot": "background",
+      "nativeId": 4
+    },
+    {
+      "id": "background-uncommon-02",
+      "slot": "background",
+      "nativeId": 5
+    },
+    {
+      "id": "background-uncommon-03",
+      "slot": "background",
+      "nativeId": 6
+    },
+    {
+      "id": "background-uncommon-04",
+      "slot": "background",
+      "nativeId": 7
+    },
+    {
+      "id": "background-rare-01",
+      "slot": "background",
+      "nativeId": 8
+    },
+    {
+      "id": "background-rare-02",
+      "slot": "background",
+      "nativeId": 9
+    },
+    {
+      "id": "background-rare-03",
+      "slot": "background",
+      "nativeId": 10
+    },
+    {
+      "id": "background-rare-04",
+      "slot": "background",
+      "nativeId": 11
+    },
+    {
+      "id": "background-epic-01",
+      "slot": "background",
+      "nativeId": 12
+    },
+    {
+      "id": "background-epic-02",
+      "slot": "background",
+      "nativeId": 13
+    },
+    {
+      "id": "background-epic-03",
+      "slot": "background",
+      "nativeId": 14
+    },
+    {
+      "id": "background-legendary-01",
+      "slot": "background",
+      "nativeId": 15
+    },
+    {
+      "id": "emblem-bronzeemblems1",
+      "slot": "emblem",
+      "nativeId": 0
+    },
+    {
+      "id": "emblem-silveremblems1",
+      "slot": "emblem",
+      "nativeId": 1
+    },
+    {
+      "id": "emblem-goldemblems1",
+      "slot": "emblem",
+      "nativeId": 2
+    },
+    {
+      "id": "emblem-platinumemblems1",
+      "slot": "emblem",
+      "nativeId": 3
+    },
+    {
+      "id": "emblem-diamonemblems1",
+      "slot": "emblem",
+      "nativeId": 4
+    },
+    {
+      "id": "emblem-masteremblems1",
+      "slot": "emblem",
+      "nativeId": 5
+    },
+    {
+      "id": "emblem-grandmasteremblems1",
+      "slot": "emblem",
+      "nativeId": 6
+    },
+    {
+      "id": "emblem-legendemblems1",
+      "slot": "emblem",
+      "nativeId": 7
+    },
+    {
+      "id": "avatar-violet-popper",
+      "slot": "avatar",
+      "nativeId": 0
+    },
+    {
+      "id": "avatar-rival",
+      "slot": "avatar",
+      "nativeId": 1
+    },
+    {
+      "id": "avatar-orange-cube",
+      "slot": "avatar",
+      "nativeId": 2
+    },
+    {
+      "id": "avatar-green-cube",
+      "slot": "avatar",
+      "nativeId": 3
+    },
+    {
+      "id": "avatar-glitchcommander",
+      "slot": "avatar",
+      "nativeId": 4
+    },
+    {
+      "id": "avatar-blue-spinner",
+      "slot": "avatar",
+      "nativeId": 5
+    }
+  ]
+}

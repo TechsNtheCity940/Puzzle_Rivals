@@ -173,8 +173,17 @@ MonoBehaviour:
   puzzleTime: 30
   isSolved: 0
   isTimedOut: 0
+  isPlayerControlled: 1
+  isInteractable: 1
+  isInverted: 0
+  freezeTimer: 0
   inputEnabled: 1
+  allowAutomatedInput: 0
   difficulty: 1
+  shakeDuration: 0.2
+  shakeMagnitude: 5
+  flashColor: {r: 1, g: 0, b: 0, a: 1}
+  flashDuration: 0.1
   columns: 6
   rows: 6
   tilePrefab: {fileID: 3698286519840213316, guid: 2f4dc841904ae9043980238d89d8f21d, type: 3}
@@ -184,10 +193,19 @@ MonoBehaviour:
   ruleTimerText: {fileID: 6963322237621241152}
   scoreText: {fileID: 1023624159418560751}
   shapeSprites:
-  - {fileID: 21300000, guid: efc008594a3d9a240bffa4a5f95c182b, type: 3}
-  - {fileID: 21300000, guid: 8c72a381d83ba7344b423d3621e1c862, type: 3}
-  - {fileID: 21300000, guid: e2f3f44ee227e754fa863d1706e6e1ac, type: 3}
-  - {fileID: 21300000, guid: bd35c09678403f64494ea952d21688a6, type: 3}
+  - {fileID: 21300000, guid: 7c47f55e62084794ebbb178eded945c8, type: 3}
+  - {fileID: 21300000, guid: 916e41be60f95594b86699d727fd024f, type: 3}
+  - {fileID: 21300000, guid: 62e072b7cd2df364196041d36c70bb70, type: 3}
+  - {fileID: 21300000, guid: 20b81fab683717a4f9f6e3880df9f7f1, type: 3}
+  confirmFrames:
+  - {fileID: 21300000, guid: 3941b56c144a0ad469d2f6bb3877dbf9, type: 3}
+  - {fileID: 21300000, guid: 08aaf5ea4603cde468f3e0dd1f54bbf5, type: 3}
+  - {fileID: 21300000, guid: b97b6b410459a43429caec580c953a57, type: 3}
+  - {fileID: 21300000, guid: 41e15b1395118a1488aa57bd65def41c, type: 3}
+  - {fileID: 21300000, guid: 030dc3b4580bd2242913c96f6ad3d084, type: 3}
+  - {fileID: 21300000, guid: becb1da16e268ee4c8f3040281000fb4, type: 3}
+  - {fileID: 21300000, guid: 2f7600bd485a6264f827d5ae46b551d2, type: 3}
+  - {fileID: 21300000, guid: bec331d1daffffc48ada4463f8152ac4, type: 3}
   tileColors:
   - {r: 0.9, g: 0.22, b: 0.22, a: 1}
   - {r: 0.27, g: 0.46, b: 0.92, a: 1}
@@ -356,14 +374,14 @@ RectTransform:
   m_GameObject: {fileID: 4676805613550662242}
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_LocalScale: {x: 0.77, y: 0.77, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 8227820938097714842}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 0, y: -55}
+  m_AnchoredPosition: {x: 0, y: -60}
   m_SizeDelta: {x: 560, y: 540}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!1 &5989434000257730631

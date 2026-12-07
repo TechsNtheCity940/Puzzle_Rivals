@@ -1715,8 +1715,8 @@ Camera:
   m_GameObject: {fileID: 1371147532}
   m_Enabled: 1
   serializedVersion: 2
-  m_ClearFlags: 1
-  m_BackGroundColor: {r: 0.19215687, g: 0.3019608, b: 0.4745098, a: 0}
+  m_ClearFlags: 2
+  m_BackGroundColor: {r: 0.025, g: 0.012, b: 0.052, a: 1}
   m_projectionMatrixMode: 1
   m_GateFitMode: 2
   m_FOVAxisMode: 0
@@ -1808,7 +1808,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f0caf0e08c099314ab2241f3abe99f30, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::NetManager
-  serverUrl: https://mp.tesana.ai
+  quickMatchNoLivePlayers: 1
   defaultSearchTimeout: 6
   isConnected: 0
   roomId: 

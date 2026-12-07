@@ -400,10 +400,14 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: df10a14a5d4403c4a9ecb83defb5a9bc, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::LinkLockPuzzle
-  puzzleName: 
+  puzzleName: Link Lock
   puzzleTime: 30
   isSolved: 0
   isTimedOut: 0
+  isPlayerControlled: 1
+  isInteractable: 1
+  isInverted: 0
+  freezeTimer: 0
   inputEnabled: 1
   allowAutomatedInput: 0
   difficulty: 1
@@ -412,7 +416,7 @@ MonoBehaviour:
   flashColor: {r: 1, g: 0, b: 0, a: 1}
   flashDuration: 0.1
   gridSize: 6
-  tilePrefab: {fileID: 7674824498283879518, guid: e16431ae0eaaee446a93d3c6d32cf284, type: 3}
+  tilePrefab: {fileID: 4477935393527699783, guid: e16431ae0eaaee446a93d3c6d32cf284, type: 3}
   gridContainer: {fileID: 6641916927071016012}
   tileSpacing: 84
   statusText: {fileID: 2509650893321173730}
@@ -423,21 +427,46 @@ MonoBehaviour:
   - {fileID: 6642045015580650164, guid: 476f00075491d084d97b09ce5d55e536, type: 3}
   - {fileID: 6642045015580650164, guid: f64e0f5b796bc0d43b0430401799b316, type: 3}
   straightFlowFrames:
-  - {fileID: -5486362865125055030, guid: 476f00075491d084d97b09ce5d55e536, type: 3}
-  - {fileID: 8669873075751098546, guid: 476f00075491d084d97b09ce5d55e536, type: 3}
-  - {fileID: 2348590545841348558, guid: 476f00075491d084d97b09ce5d55e536, type: 3}
-  - {fileID: -8669890804334773610, guid: 476f00075491d084d97b09ce5d55e536, type: 3}
-  - {fileID: 4792695167940189819, guid: 476f00075491d084d97b09ce5d55e536, type: 3}
-  - {fileID: 6111702179862644439, guid: 476f00075491d084d97b09ce5d55e536, type: 3}
-  - {fileID: -4107259230001201633, guid: 476f00075491d084d97b09ce5d55e536, type: 3}
-  - {fileID: -5631057623605681966, guid: 476f00075491d084d97b09ce5d55e536, type: 3}
+  - {fileID: 21300000, guid: 948ca89e603299547a4fc4a1c06f2af5, type: 3}
+  - {fileID: 21300000, guid: 2c631224343240342943275ef28ca398, type: 3}
+  - {fileID: 21300000, guid: d61fb01588e720a4b883252121a1d65e, type: 3}
+  - {fileID: 21300000, guid: 09d6002aab0f12647b0e5c685adf0d41, type: 3}
+  - {fileID: 21300000, guid: 23bcf1d5e2e986946a8d72fbf6a4dd77, type: 3}
+  - {fileID: 21300000, guid: 5400cd0981f67074c873143352d3f3a5, type: 3}
+  - {fileID: 21300000, guid: 1b47a72bdc2b76840b941708b3a1791a, type: 3}
+  - {fileID: 21300000, guid: 07d143dac3ddd494b9181479b34dd643, type: 3}
+  - {fileID: 21300000, guid: 1704b1ad497733244a182bc6beda2967, type: 3}
+  - {fileID: 21300000, guid: 11e11027e3c5d66438df3811c797d1a8, type: 3}
+  - {fileID: 21300000, guid: 64578af3b440d9346b5378fba16fe66a, type: 3}
+  - {fileID: 21300000, guid: 1d949c9b793880d4da7e3906572f6409, type: 3}
+  - {fileID: 21300000, guid: 8c61deb6e1b84d845b8a6dbdbad43e1e, type: 3}
+  - {fileID: 21300000, guid: d2ba04c11f7d3b041853a00723937490, type: 3}
+  - {fileID: 21300000, guid: b7d04ff6876bfc5468ae4888e9515a6c, type: 3}
+  - {fileID: 21300000, guid: 4715fe61564ddb245a25a7eb54b726c5, type: 3}
+  nodeConfirmFrames:
+  - {fileID: 21300000, guid: 3941b56c144a0ad469d2f6bb3877dbf9, type: 3}
+  - {fileID: 21300000, guid: 08aaf5ea4603cde468f3e0dd1f54bbf5, type: 3}
+  - {fileID: 21300000, guid: b97b6b410459a43429caec580c953a57, type: 3}
+  - {fileID: 21300000, guid: 41e15b1395118a1488aa57bd65def41c, type: 3}
+  - {fileID: 21300000, guid: 030dc3b4580bd2242913c96f6ad3d084, type: 3}
+  - {fileID: 21300000, guid: becb1da16e268ee4c8f3040281000fb4, type: 3}
+  - {fileID: 21300000, guid: 2f7600bd485a6264f827d5ae46b551d2, type: 3}
+  - {fileID: 21300000, guid: bec331d1daffffc48ada4463f8152ac4, type: 3}
   cornerFlowFrames:
-  - {fileID: -7288172506454453976, guid: f64e0f5b796bc0d43b0430401799b316, type: 3}
-  - {fileID: -1267727492285230849, guid: f64e0f5b796bc0d43b0430401799b316, type: 3}
-  - {fileID: -3882643239210820344, guid: f64e0f5b796bc0d43b0430401799b316, type: 3}
-  - {fileID: 5686943152936809386, guid: f64e0f5b796bc0d43b0430401799b316, type: 3}
-  - {fileID: 8600217524222501544, guid: f64e0f5b796bc0d43b0430401799b316, type: 3}
-  - {fileID: 1520761998285388843, guid: f64e0f5b796bc0d43b0430401799b316, type: 3}
-  - {fileID: -4101992798213792022, guid: f64e0f5b796bc0d43b0430401799b316, type: 3}
-  - {fileID: 5423264477522317919, guid: f64e0f5b796bc0d43b0430401799b316, type: 3}
+  - {fileID: 21300000, guid: 06462821719f35547803fd5d52496e22, type: 3}
+  - {fileID: 21300000, guid: f8b5353c54496224fbde734deda186d3, type: 3}
+  - {fileID: 21300000, guid: f7b335cff6255ae438e9bf6fab9b66cf, type: 3}
+  - {fileID: 21300000, guid: 17cf34eca8957ac4cae928fb821b829d, type: 3}
+  - {fileID: 21300000, guid: 5de4e41128c6c6f4cbb1fe3d7cccc1eb, type: 3}
+  - {fileID: 21300000, guid: 7aa43ac53b602c5459676f1adae3b551, type: 3}
+  - {fileID: 21300000, guid: f5537997101da2f42a19933604bdd24d, type: 3}
+  - {fileID: 21300000, guid: 58cc7d173fbec214c8dcab8aa16ed26e, type: 3}
+  - {fileID: 21300000, guid: b50cdf72f1a138148b862424f692cf6f, type: 3}
+  - {fileID: 21300000, guid: ac13f737855e9574989db60dc8b1ca65, type: 3}
+  - {fileID: 21300000, guid: 4bd25b323a9e00d46a4db8fa82c5e8b5, type: 3}
+  - {fileID: 21300000, guid: 3c22a2408d603b54f8a59ef9dadf45dc, type: 3}
+  - {fileID: 21300000, guid: ef52a7d8ca437ed4288afc28af675981, type: 3}
+  - {fileID: 21300000, guid: 46ba267934b60ca4897a74c4ef7c2516, type: 3}
+  - {fileID: 21300000, guid: f6341ff34d46e744c9167e29077a8168, type: 3}
+  - {fileID: 21300000, guid: 2ced1b68e4d361a4bb280ffdbee750ec, type: 3}
   wireFlowFps: 14

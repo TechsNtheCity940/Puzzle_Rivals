@@ -1,18 +1,20 @@
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
-using System.Collections.Generic;
 
 public class BrainVSBrainUI : MonoBehaviour
 {
     public static BrainVSBrainUI Instance;
 
-    [Header("Score Display")]
-    public TMP_Text playerScoreText;
-    public TMP_Text opponentScoreText;
-    
-    [Header("Notification")]
-    public TMP_Text notificationText;
+    [Header("Score Meter")]
+    public Slider playerPointsSlider;
+    public Slider opponentPointsSlider;
+    public TextMeshProUGUI playerPointsText;
+    public TextMeshProUGUI opponentPointsText;
+
+    [Header("Notifications")]
+    public TextMeshProUGUI notificationText;
+    public CanvasGroup notificationGroup;
 
     private void Awake()
     {
@@ -20,10 +22,26 @@ public class BrainVSBrainUI : MonoBehaviour
         else Destroy(gameObject);
     }
 
-    public void UpdateScores(int playerPoints, int opponentPoints)
+    private void Start()
     {
-        if (playerScoreText != null) playerScoreText.text = playerPoints.ToString();
-        if (opponentScoreText != null) opponentScoreText.text = opponentPoints.ToString();
+        if (notificationGroup != null) notificationGroup.alpha = 0;
+    }
+
+    private void Update()
+    {
+        if (BrainVSBrainManager.Instance != null)
+        {
+            UpdateScores(BrainVSBrainManager.Instance.playerPoints, BrainVSBrainManager.Instance.opponentPoints);
+        }
+    }
+
+    public void UpdateScores(int player, int opponent)
+    {
+        if (playerPointsSlider != null) playerPointsSlider.value = player;
+        if (opponentPointsSlider != null) opponentPointsSlider.value = opponent;
+
+        if (playerPointsText != null) playerPointsText.text = player.ToString();
+        if (opponentPointsText != null) opponentPointsText.text = opponent.ToString();
     }
 
     public void ShowNotification(string message, Color color)
@@ -32,6 +50,19 @@ public class BrainVSBrainUI : MonoBehaviour
         {
             notificationText.text = message;
             notificationText.color = color;
+            StopAllCoroutines();
+            StartCoroutine(FadeNotification());
+        }
+    }
+
+    private System.Collections.IEnumerator FadeNotification()
+    {
+        notificationGroup.alpha = 1;
+        yield return new WaitForSeconds(1.5f);
+        while (notificationGroup.alpha > 0)
+        {
+            notificationGroup.alpha -= Time.deltaTime * 2;
+            yield return null;
         }
     }
 }

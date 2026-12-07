@@ -18,6 +18,12 @@ public abstract class BasePuzzle : MonoBehaviour
     public bool isSolved = false;
     public bool isTimedOut = false;
 
+    [Header("Brain VS Brain State")]
+    public bool isPlayerControlled = true;
+    public bool isInteractable = true;
+    public bool isInverted = false;
+    public float freezeTimer;
+
     [HideInInspector] public bool inputEnabled = true;
     [HideInInspector] public bool allowAutomatedInput = false;
     [HideInInspector] public int difficulty = 1;
@@ -28,12 +34,46 @@ public abstract class BasePuzzle : MonoBehaviour
     protected System.Random rng = new System.Random();
     protected float timeRemaining;
     protected bool isRunning;
+    private Func<float> arenaClock;
+    private float arenaClockLimit;
+    private float duelBlurUntil, duelInvertUntil, duelScrambleUntil;
+    private RectTransform duelFxRoot;
+    private Image duelFog, duelOutline;
+    private TMP_Text duelFxLabel;
+    private Quaternion duelUnflippedRotation;
+    private int duelVisualFlags = -1;
 
-    protected float freezeTimer;
+    // BvB readouts and debug assertions; these never affect FFA unless an attack is applied.
+    public bool IsDuelBlurred => duelBlurUntil > Time.time;
+    public bool IsDuelBoardFlipped { get; private set; }
+    public int DuelAttackRevision { get; private set; }
+    public AttackType LastDuelAttack { get; private set; }
+    protected virtual bool HandlesDirectionalInversion => false;
+    protected virtual float DuelFreezeSeconds => 3f;
+
 
     // ---- Read-only state for HUD binding ----
-    public float TimeRemaining => Mathf.Max(0f, timeRemaining);
-    public float NormalizedTimeRemaining => (puzzleTime > 0f) ? Mathf.Clamp01(timeRemaining / puzzleTime) : 0f;
+    public float TimeRemaining => Mathf.Max(0f, arenaClock != null ? arenaClock() : timeRemaining);
+    public float NormalizedTimeRemaining
+    {
+        get
+        {
+            float limit = arenaClock != null ? arenaClockLimit : puzzleTime;
+            return limit > 0f ? Mathf.Clamp01(TimeRemaining / limit) : 0f;
+        }
+    }
+    internal void BindArenaClock(Func<float> remaining, float limit)
+    {
+        arenaClock = remaining;
+        arenaClockLimit = limit;
+    }
+
+    internal void ExpireArenaClock()
+    {
+        if (!isRunning || isSolved || isTimedOut) return;
+        OnTimerTick(0f, 0f); // A puzzle may start its own failure presentation.
+        if (!isTimedOut) TimeOut();
+    }
     public bool IsRunning => isRunning;
 
     // Common audio references (can be overridden by subclasses)
@@ -53,59 +93,68 @@ public abstract class BasePuzzle : MonoBehaviour
         Setup(difficulty, Environment.TickCount);
     }
 
-    public virtual void Setup(int difficulty, int seed)
-    {
-        this.difficulty = Mathf.Max(1, difficulty);
-        rng = new System.Random(seed);
-        isSolved = false;
-        isTimedOut = false;
-        isRunning = false;
-        freezeTimer = 0f;
-        timeRemaining = puzzleTime;
-        BuildBoard();
-    }
-
-    public virtual void InitializePuzzle()
-    {
-        InitializePuzzle(1, Environment.TickCount);
-    }
+    public virtual void Setup(int difficulty, int seed) => InitializePuzzle(difficulty, seed);
 
     public virtual void InitializePuzzle(int difficulty, int seed)
     {
+        ClearDuelEffects();
+        DuelAttackRevision = 0;
         this.difficulty = Mathf.Max(1, difficulty);
         rng = new System.Random(seed);
         isSolved = false;
         isTimedOut = false;
         isRunning = false;
+        isInteractable = true;
+        isInverted = false;
         freezeTimer = 0f;
         timeRemaining = puzzleTime;
-        BuildBoard();
+        InitializePuzzle();
     }
+
+    // Existing puzzles supply either the parameterless initializer or the board builder.
+    public virtual void InitializePuzzle() => BuildBoard();
+
+    public virtual void HandlePlayerInput(Vector2 input) { }
 
     public virtual void StartPuzzle()
     {
         timeRemaining = puzzleTime;
         isRunning = true;
-        OnTimerTick(1f, timeRemaining);
+        OnTimerTick(1f, TimeRemaining);
     }
 
     public virtual void StopPuzzle()
     {
         isRunning = false;
+        ClearDuelEffects();
     }
 
+    protected virtual void OnDisable() => ClearDuelEffects();
+
     // Subclasses build their grid here using their serialized references + rng.
-    protected abstract void BuildBoard();
+    protected virtual void BuildBoard() { }
 
     // ---- Timing ----
     protected virtual void Update()
     {
+        bool wasFrozen = freezeTimer > 0f;
+        if (wasFrozen) freezeTimer = Mathf.Max(0f, freezeTimer - Time.deltaTime);
+        if (duelInvertUntil > 0f && Time.time >= duelInvertUntil)
+        {
+            duelInvertUntil = 0f;
+            isInverted = false;
+            RestoreDuelRotation();
+        }
+        if (duelFxRoot != null) RefreshDuelFeedback();
         if (!isRunning || isSolved || isTimedOut) return;
 
-        if (freezeTimer > 0f)
+        if (wasFrozen && arenaClock == null) return; // Freeze retains the existing local-clock pause.
+
+        if (arenaClock != null)
         {
-            freezeTimer -= Time.deltaTime;
-            return; // frozen by an attack: pause the fuse
+            // FFA's bomb owns countdown and the expiration event.
+            if (TimeRemaining > 0f) OnTimerTick(NormalizedTimeRemaining, TimeRemaining);
+            return;
         }
 
         if (puzzleTime > 0f)
@@ -123,12 +172,14 @@ public abstract class BasePuzzle : MonoBehaviour
     // ---- Resolution ----
     protected void Solve()
     {
-        if (isSolved || isTimedOut) return;
+        if (isSolved || isTimedOut || (arenaClock != null && TimeRemaining <= 0f)) return;
         isSolved = true;
         isRunning = false;
+        ClearDuelEffects();
         OnPuzzleSolvedInternal();
         OnSolved?.Invoke(this);
         PlaySolveEffect();
+        if (VFXManager.Instance != null) VFXManager.Instance.PlaySolveEffect(transform.position);
     }
 
     protected virtual void OnPuzzleSolvedInternal() { }
@@ -138,8 +189,10 @@ public abstract class BasePuzzle : MonoBehaviour
         if (isSolved || isTimedOut) return;
         isTimedOut = true;
         isRunning = false;
+        ClearDuelEffects();
         OnTimedOut?.Invoke(this);
         PlayTimeoutEffect();
+        if (VFXManager.Instance != null) VFXManager.Instance.PlayWrongEffect(transform.position);
     }
 
     // Common effect methods
@@ -186,7 +239,8 @@ public abstract class BasePuzzle : MonoBehaviour
     // Standardized input handling
     protected bool CanAcceptInput()
     {
-        return isRunning && (inputEnabled || allowAutomatedInput) && !isSolved && !isTimedOut && freezeTimer <= 0f;
+        return isRunning && isInteractable && (inputEnabled || allowAutomatedInput) &&
+            !isSolved && !isTimedOut && freezeTimer <= 0f && (arenaClock == null || TimeRemaining > 0f);
     }
 
     // Standardized visual effects
@@ -236,26 +290,32 @@ public abstract class BasePuzzle : MonoBehaviour
     // Standardized cleanup
     protected virtual void OnDestroy()
     {
-        // Clean up any coroutines or references if needed
-        // Subclasses can override for specific cleanup
+        if (duelFxRoot != null) Destroy(duelFxRoot.gameObject);
     }
 
     // ---- Brain VS Brain hooks ----
     public virtual void ApplyAttack(AttackType attack)
     {
+        if (isSolved || isTimedOut || !isActiveAndEnabled) return;
+        LastDuelAttack = attack;
+        DuelAttackRevision++;
         switch (attack)
         {
             case AttackType.Freeze:
-                freezeTimer = Mathf.Max(freezeTimer, 2.5f);
+                freezeTimer = Mathf.Max(freezeTimer, DuelFreezeSeconds);
                 break;
             case AttackType.Scramble:
-                if (!isSolved) RebuildBoard();
+                ScramblePuzzle();
+                if (!isSolved && !isTimedOut) duelScrambleUntil = Time.time + .42f;
                 break;
             case AttackType.Blur:
+                ApplyBlurEffect(4f);
+                break;
             case AttackType.InvertControls:
-                // Visual/control modifiers are subclass-specific; no-op by default.
+                BeginDuelInversion(5f);
                 break;
         }
+        RefreshDuelFeedback();
     }
 
     /// <summary>
@@ -276,6 +336,124 @@ public abstract class BasePuzzle : MonoBehaviour
     protected virtual void ClearBoard()
     {
         // Default implementation does nothing - subclasses should override
+    }
+
+    public virtual void SolvePuzzle() => Solve();
+    public virtual void FailPuzzle() => TimeOut();
+
+    public virtual void ReportPoints(int points)
+    {
+        if (BrainVSBrainManager.Instance != null)
+            BrainVSBrainManager.Instance.AddPoints(points, isPlayerControlled);
+    }
+
+    public virtual void ScramblePuzzle() => RebuildBoard();
+    public virtual void ApplyBlurEffect(float duration)
+    {
+        if (duration <= 0f) return;
+        duelBlurUntil = Mathf.Max(duelBlurUntil, Time.time + duration);
+        RefreshDuelFeedback();
+    }
+
+    private void BeginDuelInversion(float duration)
+    {
+        duelInvertUntil = Mathf.Max(duelInvertUntil, Time.time + duration);
+        isInverted = true;
+        // Tap-only boards have no directional command to reverse. Turn their
+        // actual board and clickable positions together without breaking hit tests.
+        if (!HandlesDirectionalInversion && !IsDuelBoardFlipped)
+        {
+            duelUnflippedRotation = transform.localRotation;
+            transform.localRotation = duelUnflippedRotation * Quaternion.Euler(0f,0f,180f);
+            IsDuelBoardFlipped = true;
+        }
+    }
+
+    private void RestoreDuelRotation()
+    {
+        if (!IsDuelBoardFlipped) return;
+        transform.localRotation = duelUnflippedRotation;
+        IsDuelBoardFlipped = false;
+    }
+
+    private void ClearDuelEffects()
+    {
+        freezeTimer = duelBlurUntil = duelInvertUntil = duelScrambleUntil = 0f;
+        isInverted = false;
+        RestoreDuelRotation();
+        if (duelFxRoot != null) duelFxRoot.gameObject.SetActive(false);
+        duelVisualFlags = -1;
+    }
+
+    private void RefreshDuelFeedback()
+    {
+        bool freeze = freezeTimer > 0f, blur = IsDuelBlurred;
+        int flags = (freeze?1:0) | (blur?2:0) | (isInverted?4:0) | (duelScrambleUntil>Time.time?8:0);
+        if (flags == duelVisualFlags) return;
+        duelVisualFlags = flags;
+        if (flags == 0)
+        {
+            if (duelFxRoot != null) duelFxRoot.gameObject.SetActive(false);
+            return;
+        }
+
+        if (duelFxRoot == null)
+        {
+            // Some overlays have a plain Transform root. Their viewport still
+            // supplies valid RectTransform bounds for a non-intercepting FX layer.
+            var surface = GetComponentInParent<RectTransform>();
+            if (surface == null) return;
+            var f = new GameObject("DuelAttackFx", typeof(RectTransform));
+            duelFxRoot = (RectTransform)f.transform;
+            duelFxRoot.SetParent(surface,false);
+            duelFxRoot.anchorMin = Vector2.zero;
+            duelFxRoot.anchorMax = Vector2.one;
+            duelFxRoot.offsetMin = duelFxRoot.offsetMax = Vector2.zero;
+            duelOutline = DuelImage("Impact edge",Vector2.zero,Vector2.one);
+            duelFog = DuelImage("Readability fog",new Vector2(.04f,.07f),new Vector2(.96f,.91f));
+            for (int i=0;i<7;i++)
+            {
+                var band = DuelImage("Fog band",new Vector2(.04f,.09f+i*.12f),new Vector2(.96f,.11f+i*.12f));
+                band.rectTransform.SetParent(duelFog.rectTransform,false);
+                band.color = new Color32(193,203,240,33);
+            }
+            duelFxLabel = new GameObject("Effect label",typeof(RectTransform),typeof(TextMeshProUGUI)).GetComponent<TMP_Text>();
+            duelFxLabel.rectTransform.SetParent(duelFxRoot,false);
+            duelFxLabel.rectTransform.anchorMin = new Vector2(.03f,.91f);
+            duelFxLabel.rectTransform.anchorMax = new Vector2(.97f,.99f);
+            duelFxLabel.rectTransform.offsetMin = duelFxLabel.rectTransform.offsetMax = Vector2.zero;
+            duelFxLabel.alignment = TextAlignmentOptions.Center;
+            duelFxLabel.enableAutoSizing = true;
+            duelFxLabel.fontSizeMin = 12f;
+            duelFxLabel.fontSizeMax = 46f;
+            duelFxLabel.fontStyle = FontStyles.Bold;
+            duelFxLabel.raycastTarget = false;
+            duelFxLabel.color = Color.white;
+            var existingFont = GetComponentInChildren<TMP_Text>(true)?.font;
+            if (existingFont != null) duelFxLabel.font = existingFont;
+        }
+        duelFxRoot.SetAsLastSibling();
+        duelFxRoot.localRotation = IsDuelBoardFlipped && duelFxRoot.IsChildOf(transform) ? Quaternion.Euler(0f,0f,180f) : Quaternion.identity;
+        duelFxRoot.gameObject.SetActive(true);
+        duelFog.gameObject.SetActive(blur);
+        duelFog.color = new Color32(22,24,53,182);
+        duelOutline.color = freeze ? new Color32(131,224,255,76)
+            : isInverted ? new Color32(220,106,248,34) : (flags & 8) != 0
+                ? new Color32(255,159,79,53) : Color.clear;
+        duelFxLabel.text = (freeze?"FROZEN  ":"") + (blur?"BLURRED  ":"") +
+            (isInverted?(HandlesDirectionalInversion?"CONTROLS REVERSED  ":"BOARD FLIPPED  "):"") +
+            ((flags & 8) != 0?"SCRAMBLED":"");
+    }
+
+    private Image DuelImage(string name,Vector2 min,Vector2 max)
+    {
+        var img = new GameObject(name,typeof(RectTransform),typeof(Image)).GetComponent<Image>();
+        img.rectTransform.SetParent(duelFxRoot,false);
+        img.rectTransform.anchorMin = min;
+        img.rectTransform.anchorMax = max;
+        img.rectTransform.offsetMin = img.rectTransform.offsetMax = Vector2.zero;
+        img.raycastTarget = false;
+        return img;
     }
 
     // Advance the puzzle toward a solution by one step (bots & AutoSolve defense).

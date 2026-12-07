@@ -1,531 +1,444 @@
 using UnityEngine;
+using UnityEngine.Events;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System;
 
-public class RankedMatchManager : MonoBehaviour
+namespace PuzzleRivals.SceneArena
 {
-    public static RankedMatchManager Instance;
+    /// <summary>
+    /// Manages ranked matches with proper player tracking and round progression.
+    /// Supports both local AI opponents and future networked multiplayer.
+    /// </summary>
+    public class RankedMatchManager : MonoBehaviour
+    {
+        public static RankedMatchManager Instance;
 
-    [Header("Match Settings")]
-    public int seed;
-    public List<Player> activePlayers = new List<Player>();
-    // Preserve eliminated players for HUD cards and final standings.
-    public List<Player> allPlayers = new List<Player>();
-    public List<Player> roundPlayerSequence = new List<Player>();
-    public Dictionary<int, RankedArenaPuzzleType> playerPuzzles = new Dictionary<int, RankedArenaPuzzleType>();
-    
-    [Header("State")]
-    public int currentRoundIndex = 1;
-    public Player currentBombHolder;
-    public bool isMatchComplete = false;
-    public Player winner;
-    public float currentSpeedMultiplier = 1.0f;
-    public float speedIncreasePerSolve = 0.05f;
+        [Header("Match Settings")]
+        public int seed;
+        public List<Player> activePlayers = new List<Player>();
+        public List<Player> roundPlayerSequence = new List<Player>();
+        public Dictionary<int, RankedArenaPuzzleType> playerPuzzles = new Dictionary<int, RankedArenaPuzzleType>();
 
-    [Header("Positions")]
-    public Vector3 solvingSpot = new Vector3(0, -8, 0);
+        [Header("State")]
+        public int currentRoundIndex = 1;
+        public Player currentBombHolder;
+        public bool isMatchComplete = false;
+        public Player winner;
+        public float currentSpeedMultiplier = 1.0f;
+        public float speedIncreasePerSolve = 0.05f;
+        public int maxRounds = 3;
 
-    [Header("UI")]
-    public List<GameObject> puzzlePrefabs = new List<GameObject>();
-    public GameObject puzzleOverlay;
-    public Canvas matchCanvas;
-    public GameObject bombPrefab;
-    
-    // Events for HUD
-    public event System.Action OnMatchStateChanged;
-    public event System.Action<Player> OnMatchEnded;
+        [Header("Positions")]
+        public Vector3 solvingSpot = new Vector3(0, -8, 0);
 
-    private System.Random rng;
-    private string _currentPuzzleKey;
-    private BasePuzzle _activePuzzle;
-    private System.Action<BasePuzzle> _activePuzzleSolved;
-    private Coroutine _botSolveRoutine;
+        [Header("UI")]
+        public List<GameObject> puzzlePrefabs = new List<GameObject>();
+        public GameObject puzzleOverlay;
+        
+        [Header("Networking")]
+        public bool useOnlineMatchmaking = false;  // Set to true when Supabase integration is complete
+        public string matchSessionId;
+        public List<string> connectedPlayerIds = new List<string>();
 
-    // Shuffle-bag rotation: every ranked puzzle appears once before a new cycle.
-    private List<RankedArenaPuzzleType> _puzzleBag = new List<RankedArenaPuzzleType>();
-    private int _puzzleBagIndex;
-    private bool _hasLastAssignedPuzzle;
-    private RankedArenaPuzzleType _lastAssignedPuzzle;
-    private readonly Dictionary<int, RankedArenaPuzzleType> _lastPuzzleByPlayer =
-        new Dictionary<int, RankedArenaPuzzleType>();
+        [Header("Events")]
+        public UnityEvent<Player, Player> OnPlayerEliminated;
+        public UnityEvent<Player> OnMatchComplete;
 
-    // Reference to the persistent Bomb for fuse tracking.
-    private Bomb _bomb;
+        private System.Random rng;
+        private List<Player> participants = new List<Player>();
+        private int localPlayerId = 0;  // Local player is always player 0
 
-    private void Awake()
+        private void Awake()
         {
             if (Instance == null) Instance = this;
-            else { Destroy(gameObject); return; }
-        
-            // Auto-populate puzzlePrefabs if empty (for runtime fallback)
-            if (puzzlePrefabs == null || puzzlePrefabs.Count == 0)
-            {
-                AutoPopulatePuzzlePrefabs();
-            }
+            else if (Instance != this) Destroy(gameObject);
         }
-    
-        private void AutoPopulatePuzzlePrefabs()
+
+        /// <summary>
+        /// Initializes a local match with AI players
+        /// </summary>
+        public void InitializeMatch(List<Player> players, int matchSeed)
         {
-            // Try to load from Resources folder first
-            var resourcesPrefabs = Resources.LoadAll<GameObject>("Prefabs");
-            if (resourcesPrefabs != null)
+            if (players == null)
             {
-                puzzlePrefabs = new List<GameObject>(resourcesPrefabs);
-                Debug.Log($"[AutoPopulate] Loaded {puzzlePrefabs.Count} prefabs from Resources/Prefabs");
+                Debug.LogError("Ranked match could not start: player list was null.");
                 return;
             }
-        
-            // Fallback: scan Assets/Prefabs folder at runtime (requires Editor or build-time setup)
-            // This is a best-effort attempt - prefabs should be assigned in Editor Inspector
-            if (puzzlePrefabs == null || puzzlePrefabs.Count == 0)
+
+            List<Player> validPlayers = players.Where(p => p != null).Distinct().ToList();
+            if (validPlayers.Count < 2)
             {
-                Debug.LogWarning("[AutoPopulate] No puzzle prefabs found. Please assign them in the RankedMatchManager Inspector.");
+                Debug.LogError($"Ranked match requires at least 2 players; found {validPlayers.Count}.");
+                return;
             }
-        }
 
-    public void InitializeMatch(List<Player> players, int matchSeed, List<int> humanSlots = null)
-    {
-        if (players == null || players.Count == 0)
-        {
-            Debug.LogError("RankedMatchManager: cannot start a match without players.");
-            return;
-        }
-        Debug.Log($"Initializing Match with {players.Count} players and seed {matchSeed}.");
+            StopAllCoroutines();
+            seed = matchSeed;
+            rng = new System.Random(seed);
+            activePlayers = new List<Player>(validPlayers);
+            participants = new List<Player>(validPlayers);
+            roundPlayerSequence.Clear();
+            playerPuzzles.Clear();
+            currentRoundIndex = 1;
+            currentBombHolder = null;
+            winner = null;
+            isMatchComplete = false;
+            currentSpeedMultiplier = 1f;
 
-        if (AudioManager.Instance != null)
-        {
-            AudioManager.Instance.PlayArenaMusic();
-        }
-
-        allPlayers = new List<Player>(players);
-        activePlayers = new List<Player>(players);
-        seed = matchSeed;
-        rng = new System.Random(seed);
-        currentRoundIndex = 1;
-        isMatchComplete = false;
-        winner = null;
-        currentSpeedMultiplier = 1f;
-        _puzzleBag.Clear();
-        _puzzleBagIndex = 0;
-        _hasLastAssignedPuzzle = false;
-        _lastPuzzleByPlayer.Clear();
-        playerPuzzles.Clear();
-
-        foreach (var p in activePlayers)
-        {
-            p.puzzlesSolved = 0;
-            p.isEliminated = false;
-            p.hasBomb = false;
-            p.isBot = humanSlots == null ? !p.isLocal : !humanSlots.Contains(p.playerId);
-        }
-
-        PuzzlePool.EnsureInstance();
-        StartNewRound();
-    }
-
-    public void StartNewRound()
-    {
-        if (activePlayers.Count <= 1)
-        {
-            EndMatch();
-            return;
-        }
-
-        Debug.Log($"Starting Round {currentRoundIndex} with {activePlayers.Count} players.");
-        
-        // Shuffle player order for this round
-        roundPlayerSequence = activePlayers.OrderBy(x => rng.Next()).ToList();
-        
-        // Assign distinct puzzles this round using a shuffled bag. This avoids
-        // same-round duplicates and consecutive repeats for each player.
-        playerPuzzles.Clear();
-        var usedThisRound = new HashSet<RankedArenaPuzzleType>();
-        foreach (var player in activePlayers)
-        {
-            var puzzleType = NextPuzzleType(player, usedThisRound);
-            playerPuzzles[player.playerId] = puzzleType;
-        }
-
-        // Reset speed for the round start, but scale with round index
-        currentSpeedMultiplier = 1.0f + (currentRoundIndex - 1) * 0.2f;
-
-        // First player in sequence starts with the bomb
-        currentBombHolder = roundPlayerSequence[0];
-        
-        // Move current holder to center, then start puzzle
-        MoveToSolvingSpot(currentBombHolder);
-        
-        // Trigger UI update
-        if (UIManager.Instance != null)
-        {
-            UIManager.Instance.UpdateRound(currentRoundIndex, activePlayers.Count);
-            if (ProfileManager.Instance != null && ProfileManager.Instance.currentProfile != null)
+            // Initialize all players
+            foreach (Player player in participants)
             {
-                UIManager.Instance.UpdatePlayerCard(ProfileManager.Instance.currentProfile);
+                player.isAlive = true;
+                player.hasBomb = false;
+                player.transform.position = GetSpawnPosition(player.playerId);
+                
+                RankedBotController bot = player.GetComponent<RankedBotController>();
+                if (bot != null) bot.CancelTurn();
             }
-        }
-        
-        OnMatchStateChanged?.Invoke();
-    }
 
-    private RankedArenaPuzzleType NextPuzzleType(
-        Player player,
-        HashSet<RankedArenaPuzzleType> usedThisRound)
-    {
-        if (RankedArena.PuzzleTypes == null || RankedArena.PuzzleTypes.Count == 0)
-            throw new System.InvalidOperationException("RankedArena has no puzzle types configured.");
+            Debug.Log($"Starting ranked match: {validPlayers.Count} players. Seed {matchSeed}.");
 
-        if (_puzzleBagIndex >= _puzzleBag.Count)
-            RefillPuzzleBag();
+            if (AudioManager.Instance != null)
+                AudioManager.Instance.PlayArenaMusic();
 
-        int candidate = FindNextPuzzleCandidate(player, usedThisRound, true, true);
-        if (candidate < 0)
-        {
-            // Refill early while carrying unused entries forward. No puzzle is
-            // discarded just because the current round already used it.
-            RefillPuzzleBag();
-            candidate = FindNextPuzzleCandidate(player, usedThisRound, true, true);
-        }
-        if (candidate < 0)
-            candidate = FindNextPuzzleCandidate(player, usedThisRound, true, false);
-        if (candidate < 0)
-            candidate = FindNextPuzzleCandidate(player, usedThisRound, false, false);
-        if (candidate < 0)
-        {
-            RefillPuzzleBag();
-            candidate = _puzzleBagIndex;
-        }
-
-        SwapPuzzleBagItems(_puzzleBagIndex, candidate);
-        RankedArenaPuzzleType selected = _puzzleBag[_puzzleBagIndex++];
-        usedThisRound.Add(selected);
-        if (player != null)
-            _lastPuzzleByPlayer[player.playerId] = selected;
-        _lastAssignedPuzzle = selected;
-        _hasLastAssignedPuzzle = true;
-        return selected;
-    }
-
-    private int FindNextPuzzleCandidate(
-        Player player,
-        HashSet<RankedArenaPuzzleType> usedThisRound,
-        bool avoidPlayerRepeat,
-        bool avoidGlobalRepeat)
-    {
-        RankedArenaPuzzleType lastForPlayer = default;
-        bool hasPlayerHistory = player != null &&
-            _lastPuzzleByPlayer.TryGetValue(player.playerId, out lastForPlayer);
-
-        for (int i = _puzzleBagIndex; i < _puzzleBag.Count; i++)
-        {
-            RankedArenaPuzzleType candidate = _puzzleBag[i];
-            if (usedThisRound.Contains(candidate)) continue;
-            if (avoidPlayerRepeat && hasPlayerHistory && candidate == lastForPlayer) continue;
-            if (avoidGlobalRepeat && _hasLastAssignedPuzzle && candidate == _lastAssignedPuzzle) continue;
-            return i;
-        }
-
-        return -1;
-    }
-
-    private void RefillPuzzleBag()
-    {
-        if (rng == null) rng = new System.Random(seed);
-
-        var carryOver = new List<RankedArenaPuzzleType>();
-        for (int i = _puzzleBagIndex; i < _puzzleBag.Count; i++)
-            carryOver.Add(_puzzleBag[i]);
-
-        var nextBag = new List<RankedArenaPuzzleType>();
-        foreach (RankedArenaPuzzleType type in RankedArena.PuzzleTypes)
-        {
-            if (!carryOver.Contains(type))
-                nextBag.Add(type);
-        }
-
-        for (int i = nextBag.Count - 1; i > 0; i--)
-        {
-            int swapIndex = rng.Next(i + 1);
-            RankedArenaPuzzleType temp = nextBag[i];
-            nextBag[i] = nextBag[swapIndex];
-            nextBag[swapIndex] = temp;
-        }
-
-        if (_hasLastAssignedPuzzle && nextBag.Count > 1 &&
-            nextBag[0] == _lastAssignedPuzzle)
-        {
-            int swapIndex = nextBag.FindIndex(1, type => type != _lastAssignedPuzzle);
-            if (swapIndex > 0)
+            Bomb bomb = FindAnyObjectByType<Bomb>(FindObjectsInactive.Include);
+            if (bomb != null)
             {
-                RankedArenaPuzzleType temp = nextBag[0];
-                nextBag[0] = nextBag[swapIndex];
-                nextBag[swapIndex] = temp;
+                bomb.gameObject.SetActive(true);
+                bomb.transform.SetParent(null);
+                bomb.currentHolder = null;
+                bomb.isExploding = false;
+                bomb.ResetTimer(1f);
             }
+
+            StartNewRound();
         }
 
-        // Carry unconsumed entries forward when a round crosses the bag boundary,
-        // so no puzzle type is silently dropped from the rotation.
-        nextBag.AddRange(carryOver);
-        _puzzleBag = nextBag;
-        _puzzleBagIndex = 0;
-    }
-
-    private void SwapPuzzleBagItems(int a, int b)
-    {
-        if (a == b) return;
-        RankedArenaPuzzleType temp = _puzzleBag[a];
-        _puzzleBag[a] = _puzzleBag[b];
-        _puzzleBag[b] = temp;
-    }
-
-    private void MoveToSolvingSpot(Player player)
-    {
-        // Player data class doesn't have physical movement - skip for now
-        SetupBombForPlayer(player);
-    }
-
-    private void SetupBombForPlayer(Player player)
-    {
-        if (player == null || isMatchComplete) return;
-
-        if (_bomb == null) _bomb = FindAnyObjectByType<Bomb>();
-        if (_bomb == null && bombPrefab != null)
-            _bomb = Instantiate(bombPrefab, Vector3.zero, Quaternion.identity).GetComponent<Bomb>();
-
-        if (_bomb == null)
+        /// <summary>
+        /// Initializes an online match via Supabase
+        /// </summary>
+        public void InitializeOnlineMatch(string sessionId, List<string> playerIds)
         {
-            Debug.LogError("RankedMatchManager: Bomb prefab is missing or has no Bomb component. Assign it on MatchBootstrap.");
-            return;
+            useOnlineMatchmaking = true;
+            matchSessionId = sessionId;
+            connectedPlayerIds = new List<string>(playerIds);
+            
+            Debug.Log($"Starting online match session: {sessionId} with {playerIds.Count} players");
+            
+            // TODO: Integrate with SupabaseService to sync state
+            // await SupabaseService.Instance.JoinMatchSession(sessionId);
         }
 
-        _bomb.AttachToPlayer(player);
-        player.hasBomb = true;
-        _bomb.ResetTimer(currentSpeedMultiplier);
-        _bomb.SetLit(true);
-        StartPuzzleForPlayer(player);
-    }
-
-    private void StartPuzzleForPlayer(Player player)
-    {
-        if (player == null || isMatchComplete) return;
-        RankedArenaPuzzleType pType = playerPuzzles[player.playerId];
-        Debug.Log($"Player {player.playerName} starting puzzle: {pType}");
-
-        ReturnCurrentPuzzle();
-        PuzzlePool pool = PuzzlePool.EnsureInstance();
-        string fragment = RankedArena.PrefabNameFragment(pType);
-        GameObject prefab = puzzlePrefabs.Find(p => p != null &&
-            p.name.IndexOf(fragment, System.StringComparison.OrdinalIgnoreCase) >= 0);
-        if (prefab == null)
+        /// <summary>
+        /// Gets spawn position for a player based on their ID
+        /// </summary>
+        private Vector3 GetSpawnPosition(int playerId)
         {
-            Debug.LogError($"RankedMatchManager: no prefab found for {pType} (expected '{fragment}').");
-            return;
+            // Arrange players in a circle or specific formation
+            float angle = (360f / participants.Count) * playerId;
+            float radius = 5f;
+            float x = Mathf.Cos(angle * Mathf.Deg2Rad) * radius;
+            float z = Mathf.Sin(angle * Mathf.Deg2Rad) * radius;
+            return new Vector3(x, 0, z);
         }
 
-        _currentPuzzleKey = prefab.name;
-        Canvas targetCanvas = matchCanvas != null ? matchCanvas : FindAnyObjectByType<Canvas>();
-        puzzleOverlay = pool.Get(_currentPuzzleKey, prefab, targetCanvas != null ? targetCanvas.transform : null);
-        puzzleOverlay.SetActive(true);
-
-        _activePuzzle = puzzleOverlay.GetComponentInChildren<BasePuzzle>(true);
-        if (_activePuzzle == null)
+        public void StartNewRound()
         {
-            Debug.LogError($"RankedMatchManager: prefab '{prefab.name}' has no BasePuzzle component.");
-            ReturnCurrentPuzzle();
-            return;
-        }
-
-        _activePuzzle.inputEnabled = player.isLocal;
-        _activePuzzle.allowAutomatedInput = player.isBot;
-        _activePuzzleSolved = _ => OnPuzzleSolved(player);
-        _activePuzzle.OnSolved += _activePuzzleSolved;
-        _activePuzzle.InitializePuzzle();
-        _activePuzzle.StartPuzzle();
-
-        if (player.isBot)
-            _botSolveRoutine = StartCoroutine(AutoSolveBot(_activePuzzle));
-    }
-
-    private IEnumerator AutoSolveBot(BasePuzzle puzzle)
-    {
-        while (puzzle != null && !puzzle.isSolved && !puzzle.isTimedOut && !isMatchComplete)
-        {
-            puzzle.AutoSolveChunk();
-            yield return new WaitForSeconds(0.35f);
-        }
-        _botSolveRoutine = null;
-    }
-
-    private void ReturnCurrentPuzzle()
-    {
-        if (_botSolveRoutine != null)
-        {
-            StopCoroutine(_botSolveRoutine);
-            _botSolveRoutine = null;
-        }
-
-        if (_activePuzzle != null)
-        {
-            if (_activePuzzleSolved != null) _activePuzzle.OnSolved -= _activePuzzleSolved;
-            _activePuzzle.StopPuzzle();
-        }
-        _activePuzzle = null;
-        _activePuzzleSolved = null;
-
-        if (puzzleOverlay != null)
-        {
-            PuzzlePool.EnsureInstance().Return(puzzleOverlay);
-            puzzleOverlay = null;
-        }
-        _currentPuzzleKey = null;
-    }
-
-    public void OnPuzzleSolved(Player player)
-    {
-        if (isMatchComplete || player == null || player != currentBombHolder) return;
-
-        Debug.Log($"Player {player.playerName} solved their puzzle!");
-        player.hasBomb = false;
-        ReturnCurrentPuzzle();
-
-        // Increase speed for next player
-        currentSpeedMultiplier += speedIncreasePerSolve;
-
-        // Find next player in sequence
-        int currentIndex = roundPlayerSequence.IndexOf(player);
-        int nextIndex = (currentIndex + 1) % roundPlayerSequence.Count;
-        Player nextPlayer = roundPlayerSequence[nextIndex];
-        
-        // Update solved count and transfer ownership before starting the next puzzle.
-        player.puzzlesSolved++;
-        currentBombHolder = nextPlayer;
-        MoveToSolvingSpot(nextPlayer);
-        OnMatchStateChanged?.Invoke();
-    }
-
-    public void OnBombExploded(Player holder)
-    {
-        if (isMatchComplete || holder == null || !activePlayers.Contains(holder)) return;
-
-        Debug.Log($"Bomb exploded! Player {holder.playerName} is eliminated.");
-        holder.isEliminated = true;
-        holder.hasBomb = false;
-        ReturnCurrentPuzzle();
-        if (_bomb != null) _bomb.SetLit(false);
-        activePlayers.Remove(holder);
-        
-        currentRoundIndex++;
-        
-        if (activePlayers.Count > 1)
-        {
-            StartCoroutine(StartNextRoundAfterDelay());
-        }
-        else
-        {
-            EndMatch();
-        }
-        
-        OnMatchStateChanged?.Invoke();
-    }
-
-    private IEnumerator StartNextRoundAfterDelay()
-    {
-        yield return new WaitForSeconds(2f);
-        StartNewRound();
-    }
-
-    private void EndMatch()
-    {
-        if (isMatchComplete) return;
-        isMatchComplete = true;
-        ReturnCurrentPuzzle();
-        
-        // Cleanup bomb
-        if (_bomb != null)
-        {
-            _bomb.SetLit(false);
-        }
-        
-        List<MatchResult> results = new List<MatchResult>();
-
-        if (activePlayers.Count == 1)
-        {
-            winner = activePlayers[0];
-            Debug.Log($"Match Complete! Winner is {winner.playerName}");
-        }
-
-        var profile = ProfileManager.Instance != null ? ProfileManager.Instance.currentProfile : null;
-        if (profile != null)
-        {
-            bool isWinner = winner != null && winner.playerName == profile.playerName;
-            int xp = isWinner ? 200 : 50;
-            int coins = isWinner ? 100 : 20;
-
-            if (SeasonPassManager.Instance != null) SeasonPassManager.Instance.AddXP(xp);
-            profile.coins += coins;
-            if (isWinner) profile.totalWins++;
-            ProfileManager.Instance.SaveProfile();
-            results.Add(new MatchResult { playerName = profile.playerName, score = 0, isWinner = isWinner, xpGained = xp, coinsGained = coins });
-        }
-
-        OnMatchEnded?.Invoke(winner);
-        
-        // Show scoreboard via UIManager
-        if (UIManager.Instance != null)
-        {
-            UIManager.Instance.ShowScoreboard(results);
-        }
-    }
-    
-    // Fuse access for HUD
-    public float CurrentFuseNormalized => _bomb != null ? _bomb.CurrentFuseNormalized : 0f;
-    public float CurrentFuseRemaining => _bomb != null ? _bomb.CurrentFuseRemaining : 0f;
-    
-    // Results for leaderboard
-    public List<Player> GetRankedResults()
-    {
-        var results = new List<Player>(allPlayers);
-        // Sort by puzzles solved descending
-        results.Sort((a, b) => b.puzzlesSolved.CompareTo(a.puzzlesSolved));
-        return results;
-    }
-
-    // Results for leaderboard (as MatchResult list)
-    public List<MatchResult> GetRankedMatchResults()
-    {
-        var results = new List<MatchResult>();
-        foreach (var p in allPlayers)
-        {
-            results.Add(new MatchResult
+            if (isMatchComplete) return;
+            if (activePlayers.Count <= 1)
             {
-                playerName = p.playerName,
-                score = p.puzzlesSolved,
-                isWinner = p == winner,
-                xpGained = 0,
-                coinsGained = 0
-            });
-        }
-        return results;
-    }
-    
-    private void OnDestroy()
-    {
-        ReturnCurrentPuzzle();
-        if (Instance == this) Instance = null;
-    }
-
-    private void Update()
-    {
-        if (UnityEngine.InputSystem.Keyboard.current != null)
-        {
-            if (UnityEngine.InputSystem.Keyboard.current.spaceKey.wasPressedThisFrame)
-            {
-                if (currentBombHolder != null) OnPuzzleSolved(currentBombHolder);
+                EndMatch();
+                return;
             }
+
+            currentRoundIndex++;
+            if (currentRoundIndex > maxRounds)
+            {
+                EndMatch();
+                return;
+            }
+
+            Debug.Log($"Starting Round {currentRoundIndex} with {activePlayers.Count} players.");
+
+            roundPlayerSequence = activePlayers.OrderBy(x => rng.Next()).ToList();
+            playerPuzzles.Clear();
+
+            foreach (Player player in activePlayers)
+            {
+                RankedArenaPuzzleType puzzleType = RankedArena.PuzzleTypes[rng.Next(RankedArena.PuzzleTypes.Count)];
+                playerPuzzles[player.playerId] = puzzleType;
+            }
+
+            currentSpeedMultiplier = 1f + (currentRoundIndex - 1) * 0.2f;
+            currentBombHolder = roundPlayerSequence[0];
+
+            if (UIManager.Instance != null)
+            {
+                UIManager.Instance.UpdateRound(currentRoundIndex, activePlayers.Count);
+                if (ProfileManager.Instance != null && ProfileManager.Instance.currentProfile != null)
+                    UIManager.Instance.UpdatePlayerCard(ProfileManager.Instance.currentProfile);
+            }
+
+            MoveToSolvingSpot(currentBombHolder);
+        }
+
+        private void MoveToSolvingSpot(Player player)
+        {
+            if (player == null || !player.isAlive) return;
+            player.SetMoveTarget(solvingSpot, () => SetupBombForPlayer(player));
+        }
+
+        private void SetupBombForPlayer(Player player)
+        {
+            if (isMatchComplete || player == null || !player.isAlive || player != currentBombHolder) return;
+
+            Bomb bomb = FindAnyObjectByType<Bomb>(FindObjectsInactive.Include);
+            if (bomb == null)
+            {
+                Debug.LogError("Ranked match cannot continue: no Bomb exists in the GameScene.");
+                return;
+            }
+
+            if (!bomb.gameObject.activeSelf) bomb.gameObject.SetActive(true);
+            bomb.isExploding = false;
+            bomb.AttachToPlayer(player);
+            player.hasBomb = true;
+            bomb.ResetTimer(currentSpeedMultiplier);
+
+            BasePuzzle puzzle = StartPuzzleForPlayer(player);
+            RankedBotController bot = player.GetComponent<RankedBotController>();
+            if (bot != null && puzzle != null)
+                bot.BeginTurn(puzzle, currentRoundIndex, currentSpeedMultiplier, bomb.timer);
+        }
+
+        private BasePuzzle StartPuzzleForPlayer(Player player)
+        {
+            if (!playerPuzzles.TryGetValue(player.playerId, out RankedArenaPuzzleType puzzleType))
+            {
+                Debug.LogError($"No puzzle assigned to player {player.playerName}.");
+                return null;
+            }
+
+            Debug.Log($"Player {player.playerName} starting puzzle: {puzzleType}");
+
+            if (puzzleOverlay != null) Destroy(puzzleOverlay);
+            GameObject prefab = null;
+
+            switch (puzzleType)
+            {
+                case RankedArenaPuzzleType.GridLogic: prefab = puzzlePrefabs.Find(p => p != null && p.name.Contains("Collapse")); break;
+                case RankedArenaPuzzleType.PatternRecall: prefab = puzzlePrefabs.Find(p => p != null && p.name.Contains("Mirror")); break;
+                case RankedArenaPuzzleType.PipePulse: prefab = puzzlePrefabs.Find(p => p != null && p.name.Contains("Pipe")); break;
+                case RankedArenaPuzzleType.ComboRush: prefab = puzzlePrefabs.Find(p => p != null && p.name.Contains("Combo")); break;
+                case RankedArenaPuzzleType.RuleBreaker: prefab = puzzlePrefabs.Find(p => p != null && p.name.Contains("Rule")); break;
+                case RankedArenaPuzzleType.LinkLock: prefab = puzzlePrefabs.Find(p => p != null && p.name.Contains("Link")); break;
+                case RankedArenaPuzzleType.MazeRush: prefab = puzzlePrefabs.Find(p => p != null && p.name.Contains("Maze")); break;
+                case RankedArenaPuzzleType.CircuitScramble: prefab = puzzlePrefabs.Find(p => p != null && p.name.Contains("Circuit")); break;
+            }
+
+            if (prefab == null && puzzlePrefabs.Count > 0)
+                prefab = puzzlePrefabs.Find(p => p != null);
+
+            if (prefab == null)
+            {
+                Debug.LogError("No puzzle prefabs are assigned to RankedMatchManager.");
+                return null;
+            }
+
+            Canvas canvas = FindAnyObjectByType<Canvas>();
+            if (canvas == null)
+            {
+                Debug.LogError("Cannot display ranked puzzle: no Canvas exists in GameScene.");
+                return null;
+            }
+
+            puzzleOverlay = Instantiate(prefab, canvas.transform);
+            puzzleOverlay.SetActive(true);
+
+            BasePuzzle puzzle = puzzleOverlay.GetComponentInChildren<BasePuzzle>();
+            if (puzzle != null)
+            {
+                puzzle.isPlayerControlled = player.GetComponent<RankedBotController>() == null;
+                puzzle.InitializePuzzle();
+                puzzle.StartPuzzle();
+            }
+            else
+            {
+                Debug.LogError($"Puzzle prefab {prefab.name} has no BasePuzzle component.");
+            }
+
+            // Set player color
+            if (player.spriteRenderer != null)
+            {
+                // Apply player color to visual elements
+            }
+
+            return puzzle;
+        }
+
+        public void OnPuzzleSolved(Player player)
+        {
+            if (isMatchComplete || player == null || player != currentBombHolder) return;
+
+            Debug.Log($"Player {player.playerName} solved their puzzle.");
+
+            RankedBotController bot = player.GetComponent<RankedBotController>();
+            if (bot != null) bot.CancelTurn();
+
+            player.hasBomb = false;
+            if (puzzleOverlay != null) Destroy(puzzleOverlay);
+
+            currentSpeedMultiplier += speedIncreasePerSolve;
+
+            int currentIndex = roundPlayerSequence.IndexOf(player);
+            if (currentIndex < 0 || roundPlayerSequence.Count == 0) return;
+
+            // Check if round should end (after maxRounds)
+            if (currentRoundIndex >= maxRounds)
+            {
+                EndMatch();
+                return;
+            }
+
+            int nextIndex = (currentIndex + 1) % roundPlayerSequence.Count;
+            Player nextPlayer = roundPlayerSequence[nextIndex];
+
+            if (nextPlayer == null || !nextPlayer.isAlive) return;
+            currentBombHolder = nextPlayer;
+            
+            if (useOnlineMatchmaking)
+            {
+                // Sync state to network
+                StartCoroutine(SyncBombHandoffToServer(nextPlayer));
+            }
+            
+            MoveToSolvingSpot(nextPlayer);
+        }
+
+        private IEnumerator SyncBombHandoffToServer(Player nextPlayer)
+        {
+            yield return new WaitForSeconds(0.1f);
+            
+            // TODO: Implement Supabase state sync
+            // SupabaseService.Instance.SyncMatchState(matchSessionId, ...);
+        }
+
+        public void OnBombExploded(Player holder)
+        {
+            if (isMatchComplete || holder == null || !activePlayers.Contains(holder)) return;
+
+            Debug.Log($"Bomb exploded! {holder.playerName} is eliminated.");
+
+            RankedBotController bot = holder.GetComponent<RankedBotController>();
+            if (bot != null) bot.CancelTurn();
+
+            holder.hasBomb = false;
+            if (useOnlineMatchmaking)
+            {
+                // Notify network of elimination
+                // SupabaseService.Instance.NotifyElimination(matchSessionId, holder.playerId);
+            }
+            
+            holder.Eliminate();
+            activePlayers.Remove(holder);
+            currentBombHolder = null;
+
+            if (puzzleOverlay != null) Destroy(puzzleOverlay);
+
+            if (activePlayers.Count > 1)
+                StartCoroutine(StartNextRoundAfterDelay());
+            else
+                EndMatch();
+        }
+
+        private IEnumerator StartNextRoundAfterDelay()
+        {
+            yield return new WaitForSeconds(2f);
+            
+            Bomb bomb = FindAnyObjectByType<Bomb>(FindObjectsInactive.Include);
+            if (bomb != null)
+            {
+                bomb.gameObject.SetActive(true);
+                bomb.transform.SetParent(null);
+                bomb.currentHolder = null;
+                bomb.isExploding = false;
+                bomb.ResetTimer(1f);
+            }
+
+            StartNewRound();
+        }
+
+        private void EndMatch()
+        {
+            if (isMatchComplete) return;
+            isMatchComplete = true;
+
+            if (activePlayers.Count == 1)
+            {
+                winner = activePlayers[0];
+                Debug.Log($"Match complete. Winner: {winner.playerName}");
+            }
+            else
+            {
+                Debug.Log("Match complete. No survivors!");
+            }
+
+            if (puzzleOverlay != null) Destroy(puzzleOverlay);
+
+            bool localPlayerWon = winner != null && winner.playerId == localPlayerId;
+            bool awardGuest = !RivalCloudAccount.SignedIn;
+            int localXP = awardGuest ? (localPlayerWon ? 200 : 50) : 0;
+            int localCoins = awardGuest ? (localPlayerWon ? 100 : 20) : 0;
+
+            if (awardGuest && ProfileManager.Instance != null && ProfileManager.Instance.currentProfile != null)
+            {
+                if (SeasonPassManager.Instance != null) SeasonPassManager.Instance.AddXP(localXP);
+                ProfileManager.Instance.currentProfile.coins += localCoins;
+                if (localPlayerWon) ProfileManager.Instance.currentProfile.totalWins++;
+                else ProfileManager.Instance.currentProfile.totalLosses++;
+                ProfileManager.Instance.SaveProfile();
+            }
+
+            List<MatchResult> results = new List<MatchResult>();
+            foreach (Player player in participants)
+            {
+                bool isWinner = player == winner;
+                bool isLocal = player.playerId == localPlayerId;
+                results.Add(new MatchResult
+                {
+                    playerName = player.playerName,
+                    score = player.score,
+                    isWinner = isWinner,
+                    xpGained = isLocal ? localXP : 0,
+                    coinsGained = isLocal ? localCoins : 0
+                });
+            }
+
+            if (MatchScoreboardUI.Instance != null)
+                MatchScoreboardUI.Instance.Show(results);
+            
+            OnMatchComplete?.Invoke(winner);
+        }
+
+        private void Update()
+        {
+            if (useOnlineMatchmaking)
+            {
+                // Poll for network updates
+                // if (SupabaseService.Instance.HasUpdates()) { ... }
+            }
+
+            if (UnityEngine.InputSystem.Keyboard.current == null) return;
+
+            if (UnityEngine.InputSystem.Keyboard.current.spaceKey.wasPressedThisFrame && currentBombHolder != null)
+                OnPuzzleSolved(currentBombHolder);
+
             if (UnityEngine.InputSystem.Keyboard.current.eKey.wasPressedThisFrame)
             {
-                if (_bomb != null) _bomb.Explode();
+                Bomb bomb = FindAnyObjectByType<Bomb>(FindObjectsInactive.Include);
+                if (bomb != null && bomb.gameObject.activeInHierarchy) bomb.Explode();
             }
         }
     }

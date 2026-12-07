@@ -34,7 +34,7 @@ public class LinkLockTile : UITile
         new Color(0.70f, 0.70f, 0.75f),
     };
 
-    private static readonly Color EmptyColor = new Color(1f, 1f, 1f, 0.1f);
+    private static readonly Color EmptyColor = new Color(1f, 1f, 1f, 0f);
 
     private static Color ColorForId(int id)
     {
@@ -69,7 +69,11 @@ public class LinkLockTile : UITile
             if (flowFrames != null && flowFrames.Length > 0)
             {
                 if (anim == null) anim = target.gameObject.AddComponent<UISpriteSheetAnimator>();
-                anim.PlaySet(flowFrames, fps, true);
+                anim.playOnEnable=false;
+                // Extending another cell should not send every existing
+                // wire back to frame zero. Restart only on an art change.
+                if(!anim.IsPlaying || anim.frames!=flowFrames || !Mathf.Approximately(anim.fps,fps))
+                    anim.PlaySet(flowFrames,fps,true);
             }
             else
             {
@@ -95,7 +99,6 @@ public class LinkLockTile : UITile
     public void SetNodeSprite(Sprite sprite)
     {
         nodeSprite = sprite;
-        isNode = true;
         RefreshVisual();
     }
 
@@ -111,7 +114,10 @@ public class LinkLockTile : UITile
         isNode = false;
         colorID = -1;
         if (wireImage != null)
+        {
+            if(wireImage.TryGetComponent<UISpriteSheetAnimator>(out var flow))flow.Stop();
             wireImage.gameObject.SetActive(false);
+        }
         RefreshVisual();
     }
 
@@ -133,7 +139,7 @@ public class LinkLockTile : UITile
         }
         else if (isBattery)
         {
-            Image.color = batteryCharged ? new Color(1.0f, 0.85f, 0.1f, 1.0f) : new Color(0.45f, 0.4f, 0.15f, 1.0f);
+            Image.color = batteryCharged ? new Color(1.0f, 0.85f, 0.1f, 1.0f) : new Color(0.79f, 0.77f, 0.65f, 1.0f);
             Image.sprite = batterySprite;
         }
         else

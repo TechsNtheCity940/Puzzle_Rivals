@@ -1,380 +1,312 @@
 using System.Collections;
 using System.Collections.Generic;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-/// <summary>
-/// Mirror Maze Puzzle Controller — thin orchestrator using Generator + Tracer.
-/// Board generation: MirrorMazeGenerator.Generate()
-/// Beam logic: MirrorBeamTracer (static trace + animated trace)
-/// Group management: MirrorGroupManager (handles mirror/prism groups)
-/// This class handles: UI setup, input, state machine, bot integration.
-/// </summary>
 public class MirrorMazePuzzle : BasePuzzle
 {
     [Header("Mirror Maze")]
-    public int gridSize = 5;
+    public int gridSize=7;
     public GameObject mirrorPrefab;
     public RectTransform gridContainer;
-    public float tileSpacing = 60f;
+    public float tileSpacing=84f;
 
-    [Header("Art (assigned at runtime from BoardData)")]
-    public Sprite[] floorFrames;
-    public Sprite[] mirrorFrames;
-    public Sprite[] emitterFrames;
-    public Sprite[] receiverFrames;
-    public Sprite[] prismFrames;
-    public Sprite[] activatorFrames;
-    public Sprite[] beamFrames;
+    [Header("Original Prefab Art (fallbacks)")]
+    public Sprite[] floorFrames,mirrorFrames,emitterFrames,receiverFrames,prismFrames,activatorFrames,beamFrames;
     public Sprite beamSprite;
 
-    // Runtime board data (populated by Generator)
     private MirrorMazeGenerator.BoardPlan _plan;
     private MirrorBeamTracer _beamTracer;
     private MirrorGroupManager _groupManager;
-
-    // UI tiles
     private GridTile[,] _cellTiles;
-
-    // State
-    private readonly Dictionary<GridTile, Coroutine> _rotateTweens = new Dictionary<GridTile, Coroutine>();
-    private readonly Dictionary<GridTile, float> _mirrorAngle = new Dictionary<GridTile, float>();
+    private BoardData _boardData;
+    private readonly Dictionary<GridTile,Coroutine> _rotateTweens=new();
     private Coroutine _animateCoroutine;
+    private bool _finishing;
 
-    // BoardData struct for passing to Tracer
     public struct BoardData
     {
+        public MirrorMazeGenerator.BoardPlan plan;
         public int boardSize;
         public float tileSpacing;
-        public Vector2Int emitterPos;
-        public Vector2Int emitDir;
-        public Vector2Int receiverPos;
         public GridTile[,] cellTiles;
         public int[,] orient;
-        public List<GridTile> requiredEndpoints;
         public RectTransform gridContainer;
-        public Sprite[] prismFrames;
-        public Sprite[] activatorFrames;
-        public Sprite[] receiverFrames;
-        public Sprite beamSprite;
+        public Sprite receiverIdle;
+        public Dictionary<Vector2Int,TMP_Text> labels;
+        public Dictionary<Vector2Int,string> labelNames;
     }
 
-    private BoardData _boardData;
+    public float FinishPresentationSeconds { get; private set; } = 1.35f;
+    public string BeamStatus {get;private set;}="AIM THE PRISM";
+    public string BeamGuide => _plan.shutters!=null && _plan.shutters.Count>0?
+        "Match pads to relays. Beam the pink KEY to open the gate.":
+        "Match pads to relays. Guide the last beam to END.";
 
     protected override void BuildBoard()
     {
         ClearContainer();
-
-        // 1. Generate board plan (with guaranteed solvable + scrambled state)
-        _plan = MirrorMazeGenerator.Generate(gridSize, difficulty, rng);
-
-        // 2. Instantiate UI tiles from plan
-        _cellTiles = new GridTile[_plan.boardSize, _plan.boardSize];
-        _boardData = new BoardData
+        _finishing=false;
+        FinishPresentationSeconds=1.35f;
+        if(gridContainer==null||mirrorPrefab==null)return;
+        _plan=MirrorMazeGenerator.Generate(gridSize,difficulty,rng);
+        int n=_plan.boardSize;
+        _cellTiles=new GridTile[n,n];
+        _boardData=new BoardData
         {
-            boardSize = _plan.boardSize,
-            tileSpacing = tileSpacing,
-            emitterPos = _plan.emitterPos,
-            emitDir = _plan.emitDir,
-            receiverPos = _plan.receiverPos,
-            cellTiles = _cellTiles,
-            orient = new int[_plan.boardSize, _plan.boardSize],
-            requiredEndpoints = new List<GridTile>(),
-            gridContainer = gridContainer,
-            prismFrames = prismFrames,
-            activatorFrames = activatorFrames,
-            receiverFrames = receiverFrames,
-            beamSprite = beamSprite
+            plan=_plan,boardSize=n,tileSpacing=tileSpacing,cellTiles=_cellTiles,
+            orient=MirrorMazeGenerator.Orientations(_plan,_plan.scrambledStates),
+            gridContainer=gridContainer,labels=new(),labelNames=new(),
+            receiverIdle=First(receiverFrames)
         };
-
-        float center = (_plan.boardSize - 1) * tileSpacing / 2f;
-
-        for (int y = 0; y < _plan.boardSize; y++)
+        float mid=(n-1)*.5f;
+        var floor=PuzzleProductionArt.Sprite("mirror_deck")??First(floorFrames);
+        for(int y=0;y<n;y++)for(int x=0;x<n;x++)
         {
-            for (int x = 0; x < _plan.boardSize; x++)
+            var at=new Vector2Int(x,y);
+            var tile=Instantiate(mirrorPrefab,gridContainer).GetComponent<GridTile>();
+            if(tile==null)continue;
+            var rect=(RectTransform)tile.transform;
+            rect.anchorMin=rect.anchorMax=Vector2.one*.5f;
+            rect.anchoredPosition=new Vector2(x-mid,mid-y)*tileSpacing;
+            rect.sizeDelta=Vector2.one*tileSpacing;
+            int role=at==_plan.emitterPos?MirrorMazeGenerator.EMITTER:
+                _plan.plan.TryGetValue(at,out var found)?found:MirrorMazeGenerator.FLOOR;
+            tile.Init(x,y,role);
+            _cellTiles[y,x]=tile;
+
+            bool control=role is MirrorMazeGenerator.MIRROR or MirrorMazeGenerator.PRISM;
+            tile.Image.type=Image.Type.Simple;
+            tile.Image.preserveAspect=true;
+            tile.Image.raycastTarget=control;
+            tile.SetColor(Color.white);
+            switch(role)
             {
-                GameObject go = Instantiate(mirrorPrefab, gridContainer);
-                RectTransform rt = (RectTransform)go.transform;
-                rt.anchoredPosition = new Vector2(x * tileSpacing - center, -(y * tileSpacing) + center);
-                rt.sizeDelta = new Vector2(tileSpacing, tileSpacing);
-
-                GridTile tile = go.GetComponent<GridTile>();
-                tile.Init(x, y, -1);
-                _cellTiles[y, x] = tile;
-
-                // Determine type from plan
-                int type = MirrorMazeGenerator.FLOOR;
-                if (_plan.plan.TryGetValue(new Vector2Int(x, y), out int planType))
-                    type = planType;
-
-                if (new Vector2Int(x, y) == _plan.emitterPos)
-                    type = MirrorMazeGenerator.EMITTER;
-                else if (new Vector2Int(x, y) == _plan.receiverPos)
-                    type = MirrorMazeGenerator.RECEIVER;
-
-                tile.type = type;
-                SetupTileVisuals(tile, type);
-
-                // Apply initial rotation from scrambled states
-                float angle = 0f;
-                if (type == MirrorMazeGenerator.MIRROR || type == MirrorMazeGenerator.PRISM)
-                {
-                    // Find which group this tile belongs to
-                    int groupIdx = FindGroupIndex(x, y);
-                    if (groupIdx >= 0 && groupIdx < _plan.scrambledStates.Length)
-                    {
-                        int state = _plan.scrambledStates[groupIdx];
-                        if (type == MirrorMazeGenerator.MIRROR)
-                            angle = (state == MirrorMazeGenerator.BACKSLASH) ? 90f : 0f;
-                        else
-                            angle = state * 90f;
-                        _boardData.orient[y, x] = state;
-                    }
-                }
-
-                _mirrorAngle[tile] = angle;
-                tile.SetRotation(angle);
-
-                if (type == MirrorMazeGenerator.MIRROR || type == MirrorMazeGenerator.PRISM)
-                    tile.OnClicked += (UITile t) => HandleClick((GridTile)t);
-
-                // Track endpoints for win condition
-                if (type == MirrorMazeGenerator.RECEIVER || type == MirrorMazeGenerator.ACTIVATOR)
-                    _boardData.requiredEndpoints.Add(tile);
+                case MirrorMazeGenerator.MIRROR:
+                    tile.SetSprite(PuzzleProductionArt.Sprite("mirror_face")??First(mirrorFrames));
+                    break;
+                case MirrorMazeGenerator.PRISM:
+                    string key=_plan.spectra[at] switch {
+                        MirrorMazeGenerator.Band.Gold=>"relay_prism_gold",
+                        MirrorMazeGenerator.Band.Violet=>"relay_prism_violet",
+                        _=>"mirror_prism"
+                    };
+                    tile.SetSprite(PuzzleProductionArt.Sprite(key)??First(prismFrames));
+                    break;
+                case MirrorMazeGenerator.EMITTER:
+                case MirrorMazeGenerator.RELAY:
+                    var direction=_plan.emitters[at].heading;
+                    rect.localRotation=Quaternion.Euler(0,0,Mathf.Atan2(-direction.y,direction.x)*Mathf.Rad2Deg);
+                    break;
+                case MirrorMazeGenerator.SHUTTER:
+                    // Shutter art has horizontal ports in its source image.
+                    var flow=-( _plan.emitDir);
+                    rect.localRotation=Quaternion.Euler(0,0,Mathf.Atan2(-flow.y,flow.x)*Mathf.Rad2Deg);
+                    tile.SetSprite(PuzzleProductionArt.Sprite("relay_shutter_closed"));
+                    break;
+                case MirrorMazeGenerator.RECEIVER:
+                case MirrorMazeGenerator.CHARGE:
+                case MirrorMazeGenerator.SWITCH:
+                    tile.SetSprite(PuzzleProductionArt.Sprite("mirror_receiver_0")??_boardData.receiverIdle);
+                    break;
+                default:
+                    tile.SetSprite(floor);
+                    tile.SetColor(((x+y)&1)==0?Color.white:new Color32(223,231,243,255));
+                    break;
+            }
+            if(control)
+            {
+                // Move only the optic, not its slot or its hit neighborhood.
+                rect.localRotation=Quaternion.Euler(0,0,Angle(tile,_boardData.orient[y,x]));
+                tile.OnClicked+=t=>HandleClick((GridTile)t);
             }
         }
-
-        // 3. Initialize beam tracer
-        _beamTracer = gameObject.AddComponent<MirrorBeamTracer>();
-        _beamTracer.beamStepDelay = 0.01f;
-        _beamTracer.beamThickness = 12f;
-        _beamTracer.emitterColor = new Color(0f, 0.95f, 1f, 1f);
-        _beamTracer.receiverColor = new Color(1f, 0.75f, 0.20f, 1f);
-        _beamTracer.beamColor = new Color(0f, 0.95f, 1f, 0.9f);
-        _beamTracer.beamSolvedColor = new Color(0.2f, 1f, 0.4f, 1f);
-        _beamTracer.mirrorActiveColor = new Color(0f, 1f, 1f, 1f);
-        _beamTracer.beamSprite = beamSprite;
+        AddBoardLabels();
+        _beamTracer=gameObject.AddComponent<MirrorBeamTracer>();
+        _beamTracer.beamStepDelay=.027f;
+        _beamTracer.beamThickness=tileSpacing*.09f;
+        _beamTracer.beamSprite=PuzzleProductionArt.Sprite("mirror_beam")??beamSprite;
         _beamTracer.Initialize(_boardData);
-
-        // 4. Initialize group manager
-        _groupManager = new MirrorGroupManager(_plan, _boardData, rng);
-
-        // 5. Initial trace
+        _groupManager=new MirrorGroupManager(_plan,_boardData,rng);
         Retrace();
     }
 
+    private void AddBoardLabels()
+    {
+        var root=new GameObject("Readable optic labels",typeof(RectTransform)).GetComponent<RectTransform>();
+        root.SetParent(gridContainer,false);
+        root.anchorMin=root.anchorMax=Vector2.one*.5f;root.sizeDelta=Vector2.zero;
+        root.anchoredPosition=Vector2.zero;
+        var relays=new List<Vector2Int>();
+        foreach(var e in _plan.emitters)if(e.Value.needs.Length>0)relays.Add(e.Key);
+        // Insertion order is not used to assign relay names. Dependency depth is.
+        relays.Sort((a,b)=>_plan.emitters[b].needs.Length.CompareTo(_plan.emitters[a].needs.Length));
+        if(relays.Count==2 && System.Array.IndexOf(_plan.emitters[relays[0]].needs, _plan.receiverPos)<0)
+        {
+            var a=relays[0];var b=relays[1];
+            var ar=_plan.emitters[a].needs;var br=_plan.emitters[b].needs;
+            if(ar.Length==1 && _plan.spectra[ar[0]]==MirrorMazeGenerator.Band.Mint){relays[0]=b;relays[1]=a;}
+        }
+        for(int i=0;i<relays.Count;i++)
+        {
+            var at=relays[i];string id="R"+(i+1);
+            Badge(root,at,id,MirrorBeamTracer.BandColor(MirrorMazeGenerator.Band.Mint));
+            foreach(var needs in _plan.emitters[at].needs)
+                Badge(root,needs,id+" PAD",MirrorBeamTracer.BandColor(_plan.spectra[needs]));
+        }
+        foreach(var e in _plan.emitters)
+            if(e.Value.needs.Length==0)
+                Badge(root,e.Key,e.Value.band==MirrorMazeGenerator.Band.Cyan?"START":"KEY BEAM",MirrorBeamTracer.BandColor(e.Value.band));
+        foreach(var node in _plan.plan)
+            if(node.Value==MirrorMazeGenerator.CHARGE&&!_boardData.labels.ContainsKey(node.Key))
+                Badge(root,node.Key,"SPARE",new Color32(162,179,195,255));
+        foreach(var gate in _plan.shutters)
+        {
+            var rose=MirrorBeamTracer.BandColor(MirrorMazeGenerator.Band.Rose);
+            Badge(root,gate.Key,"S1 GATE",rose);Badge(root,gate.Value,"S1 KEY",rose);
+        }
+        Badge(root,_plan.receiverPos,"END",MirrorBeamTracer.BandColor(MirrorMazeGenerator.Band.Mint));
+        int pair=0;
+        foreach(var group in _plan.groups)
+            if(group.Count>1)
+            {
+                string link="LINK "+(char)('A'+pair++);
+                foreach(var at in group)Badge(root,at,link,new Color32(151,214,255,255));
+            }
+    }
+
+    private void Badge(RectTransform root,Vector2Int at,string name,Color color)
+    {
+        var t=new GameObject(name,typeof(RectTransform),typeof(TextMeshProUGUI)).GetComponent<TextMeshProUGUI>();
+        var r=t.rectTransform;
+        r.SetParent(root,false);r.anchorMin=r.anchorMax=Vector2.one*.5f;
+        var pos=((RectTransform)_cellTiles[at.y,at.x].transform).anchoredPosition;
+        r.anchoredPosition=pos+Vector2.down*tileSpacing*.40f;
+        r.sizeDelta=new Vector2(tileSpacing*1.57f,tileSpacing*.37f);
+        t.text=name;t.fontSize=tileSpacing*.34f;
+        t.alignment=TextAlignmentOptions.Center;t.fontStyle=FontStyles.Bold;
+        t.color=Color.Lerp(color,Color.white,.25f);t.raycastTarget=false;t.textWrappingMode=TextWrappingModes.NoWrap;
+        _boardData.labels.Add(at,t);_boardData.labelNames.Add(at,name);
+    }
+
+    private static float Angle(GridTile tile,int state)=>tile.type==MirrorMazeGenerator.MIRROR?
+        (state==MirrorMazeGenerator.SLASH?0f:90f):state*90f;
+    private static Sprite First(Sprite[] frames)=>frames!=null&&frames.Length>0?frames[0]:null;
+
     private void ClearContainer()
     {
-        if (gridContainer != null)
-        {
-            for (int i = gridContainer.childCount - 1; i >= 0; i--)
-                Destroy(gridContainer.GetChild(i).gameObject);
-        }
-        if (_beamTracer != null) Destroy(_beamTracer);
+        if(_animateCoroutine!=null)StopCoroutine(_animateCoroutine);
+        _animateCoroutine=null;
+        foreach(var tween in _rotateTweens.Values)if(tween!=null)StopCoroutine(tween);
         _rotateTweens.Clear();
-        _mirrorAngle.Clear();
-    }
-
-    private void SetupTileVisuals(GridTile tile, int type)
-    {
-        var anim = tile.GetComponent<UISpriteSheetAnimator>();
-        if (anim == null) anim = tile.gameObject.AddComponent<UISpriteSheetAnimator>();
-        anim.playOnEnable = false;
-
-        switch (type)
+        if(gridContainer!=null)
         {
-            case MirrorMazeGenerator.EMITTER:
-                anim.PlaySet(emitterFrames, 10f, true);
-                break;
-            case MirrorMazeGenerator.RECEIVER:
-                tile.SetSprite(receiverFrames != null && receiverFrames.Length > 0 ? receiverFrames[0] : null);
-                tile.SetColor(Color.white);
-                break;
-            case MirrorMazeGenerator.MIRROR:
-                tile.SetSprite(mirrorFrames != null && mirrorFrames.Length > 0 ? mirrorFrames[0] : null);
-                tile.SetColor(new Color(0.90f, 0.92f, 1f, 1f));
-                break;
-            case MirrorMazeGenerator.PRISM:
-                tile.SetSprite(prismFrames != null && prismFrames.Length > 0 ? prismFrames[0] : null);
-                tile.SetColor(new Color(0.8f, 0.8f, 1f, 1f));
-                break;
-            case MirrorMazeGenerator.ACTIVATOR:
-                tile.SetSprite(activatorFrames != null && activatorFrames.Length > 0 ? activatorFrames[0] : null);
-                tile.SetColor(new Color(0.4f, 0.4f, 0.4f, 1f));
-                break;
-            case MirrorMazeGenerator.FILTER:
-                tile.SetSprite(prismFrames != null && prismFrames.Length > 0 ? prismFrames[0] : null);
-                tile.SetColor(new Color(1f, 0.85f, 0f, 1f));
-                break;
-            case MirrorMazeGenerator.ENERGY_NODE:
-                tile.SetSprite(activatorFrames != null && activatorFrames.Length > 0 ? activatorFrames[0] : null);
-                tile.SetColor(new Color(1f, 0.2f, 0.6f, 1f));
-                break;
-            default: // FLOOR
-                tile.SetSprite(floorFrames != null && floorFrames.Length > 0 ? floorFrames[0] : null);
-                tile.SetColor(new Color(0.07f, 0.07f, 0.07f, 1f));
-                break;
-        }
-    }
-
-    private int FindGroupIndex(int x, int y)
-    {
-        for (int i = 0; i < _plan.groups.Count; i++)
-        {
-            foreach (var pos in _plan.groups[i])
+            for(int i=gridContainer.childCount-1;i>=0;i--)
             {
-                if (pos.x == x && pos.y == y) return i;
+                var child=gridContainer.GetChild(i).gameObject;
+                child.SetActive(false);Destroy(child);
             }
         }
-        return -1;
+        if(_beamTracer!=null)Destroy(_beamTracer);
+        _beamTracer=null;
     }
 
     private void HandleClick(GridTile tile)
     {
-        if (!CanAcceptInput()) return;
-
-        // Use group manager to find group index
-        int groupIdx = _groupManager.GetGroupIndex(tile);
-        if (groupIdx < 0) return;
-
-        var group = _plan.groups[groupIdx];
-        int type = _cellTiles[tile.y, tile.x].type;
-        int maxStates = _groupManager.GetMaxStates(groupIdx);
-
-        // Advance group state
-        int newState = (_boardData.orient[group[0].y, group[0].x] + 1) % maxStates;
-
-        // Update all tiles in the group using group manager
-        _groupManager.SetGroupState(groupIdx, newState);
-
-        // Update visuals with tweening
-        foreach (var pos in group)
-        {
-            var t = _cellTiles[pos.y, pos.x];
-            float angle = (type == MirrorMazeGenerator.MIRROR)
-                ? (newState == MirrorMazeGenerator.BACKSLASH ? 90f : 0f)
-                : newState * 90f;
-
-            _mirrorAngle[t] = angle;
-
-            if (_rotateTweens.TryGetValue(t, out var running) && running != null)
-                StopCoroutine(running);
-            _rotateTweens[t] = StartCoroutine(RotateTween(t, t.transform.localEulerAngles.z, angle, 0.18f));
-        }
-
-        Retrace();
+        if(!CanAcceptInput()||_finishing)return;
+        int group=_groupManager.GetGroupIndex(tile);
+        if(group<0)return;
+        StepGroup(group);
+        PlayRotateSound();
     }
 
-    private IEnumerator RotateTween(GridTile tile, float from, float to, float duration)
+    private void StepGroup(int group)
     {
-        float elapsed = 0f;
-        Vector3 baseScale = Vector3.one;
-        while (elapsed < duration)
+        int state=(_groupManager.GetGroupState(group)+1)%_groupManager.GetMaxStates(group);
+        _groupManager.SetGroupState(group,state,false);
+        foreach(var tile in _groupManager.GetGroupTiles(group))
         {
-            if (tile == null) yield break;
-            elapsed += Time.deltaTime;
-            float t = Mathf.Clamp01(elapsed / duration);
-            float angle = Mathf.Lerp(from, to, t);
-            tile.SetRotation(angle);
+            if(_rotateTweens.TryGetValue(tile,out var current)&&current!=null)StopCoroutine(current);
+            _rotateTweens[tile]=StartCoroutine(Turn(tile,Angle(tile,_boardData.orient[tile.y,tile.x])));
+        }
+        Retrace(.135f);
+    }
 
-            // Squash/stretch
-            float s = 1f + Mathf.Sin(t * Mathf.PI) * 0.15f;
-            tile.transform.localScale = new Vector3(baseScale.x * s, baseScale.y * (2f - s), baseScale.z);
+    private IEnumerator Turn(GridTile tile,float target)
+    {
+        const float duration=.13f;
+        float elapsed=0,start=tile.transform.localEulerAngles.z;
+        while(elapsed<duration)
+        {
+            elapsed+=Time.deltaTime;
+            float u=Mathf.Clamp01(elapsed/duration);
+            float easing=1f-(1f-u)*(1f-u);
+            tile.transform.localRotation=Quaternion.Euler(0,0,Mathf.LerpAngle(start,target,easing));
             yield return null;
         }
-        if (tile != null) { tile.SetRotation(to); tile.transform.localScale = baseScale; }
-        _rotateTweens[tile] = null;
+        tile.transform.localRotation=Quaternion.Euler(0,0,target);
+        _rotateTweens[tile]=null;
     }
 
-    private void Retrace()
+    private void Retrace(float settle=0f)
     {
-        if (_animateCoroutine != null) StopCoroutine(_animateCoroutine);
-        _animateCoroutine = StartCoroutine(AnimateRetrace());
-    }
-
-    private IEnumerator AnimateRetrace()
-    {
-        yield return _beamTracer.AnimateTrace(() =>
+        if(_animateCoroutine!=null)StopCoroutine(_animateCoroutine);
+        // Resolve from the same immutable orientation snapshot used by the
+        // beam, so a valid last click does not lose while its light travels.
+        var trace=MirrorMazeGenerator.Trace(_plan,_boardData.orient);
+        float travel=_beamTracer.PrepareTrace(trace,settle);
+        bool won=MirrorMazeGenerator.BothLocked(_plan,trace)&&IsRunning&&!isSolved&&!isTimedOut;
+        if(won)
         {
-            // Check win condition after animation
-            var triggered = _beamTracer.TraceStatic();
-            bool allTriggered = true;
-            foreach (var req in _boardData.requiredEndpoints)
-                if (!triggered.Contains(req)) { allTriggered = false; break; }
-
-            if (allTriggered && !isSolved) Solve();
-        });
-    }
-
-    // --- Brain vs Brain ---
-
-    public override void ApplyAttack(AttackType attack)
-    {
-        switch (attack)
-        {
-            case AttackType.Freeze:
-                freezeTimer = Mathf.Max(freezeTimer, PuzzleConfig.Instance?.freezeDuration ?? 2.5f);
-                break;
-            case AttackType.Scramble:
-                if (!isSolved)
-                {
-                    // Re-scramble: pick new random scrambled states using group manager
-                    for (int i = 0; i < _plan.groups.Count; i++)
-                    {
-                        int type = _cellTiles[_plan.groups[i][0].y, _plan.groups[i][0].x].type;
-                        int maxStates = _groupManager.GetMaxStates(i);
-                        int newState = rng.Next(0, maxStates);
-                        _groupManager.SetGroupState(i, newState, false);
-
-                        foreach (var pos in _plan.groups[i])
-                        {
-                            _boardData.orient[pos.y, pos.x] = newState;
-                            float angle = (type == MirrorMazeGenerator.MIRROR)
-                                ? (newState == MirrorMazeGenerator.BACKSLASH ? 90f : 0f)
-                                : newState * 90f;
-                            var t = _cellTiles[pos.y, pos.x];
-                            _mirrorAngle[t] = angle;
-                            t.SetRotation(angle);
-                        }
-                    }
-                    Retrace();
-                }
-                break;
+            _finishing=true;
+            FinishPresentationSeconds=travel+.24f;
         }
+        BeamStatus=settle>0?"ALIGNING OPTICS":"TRACING BEAM";
+        _animateCoroutine=StartCoroutine(AnimateRetrace(trace));
+        if(won)Solve();
+    }
+
+    private IEnumerator AnimateRetrace(MirrorMazeGenerator.TraceResult result)
+    {
+        yield return _beamTracer.AnimatePreparedTrace();
+        bool locked=MirrorMazeGenerator.BothLocked(_plan,result);
+        BeamStatus=locked?"END RECEIVER LOCKED":_beamTracer.RejectedReceiverColor?
+            "MATCH A BEAM TO ITS PAD":_beamTracer.HasClosedShutter?
+            "BEAM BLOCKED: LIGHT THE S1 KEY":
+            _beamTracer.PoweredRelays>0?"RELAY POWERED: ROUTE TO END":
+            _beamTracer.PadTotal>0?$"RELAY PADS {_beamTracer.ChargedPads}/{_beamTracer.PadTotal}":"AIM THE PRISM INLET";
+        _animateCoroutine=null;
+    }
+
+    protected override float DuelFreezeSeconds => PuzzleConfig.Instance?.freezeDuration ?? 2.5f;
+
+    public override void ScramblePuzzle()
+    {
+        if(isSolved||_finishing||_groupManager==null)return;
+        for(int i=0;i<_plan.groups.Count;i++)
+        {
+            int count=_groupManager.GetMaxStates(i);
+            int state=(_plan.solutionStates[i]+rng.Next(1,count))%count;
+            _groupManager.SetGroupState(i,state,false);
+            foreach(var tile in _groupManager.GetGroupTiles(i))
+            {
+                if(_rotateTweens.TryGetValue(tile,out var current)&&current!=null)StopCoroutine(current);
+                _rotateTweens[tile]=null;
+                tile.transform.localRotation=Quaternion.Euler(0,0,Angle(tile,_boardData.orient[tile.y,tile.x]));
+            }
+        }
+        Retrace();
     }
 
     public override void AutoSolveChunk()
     {
-        if (isSolved || isTimedOut) return;
-
-        // Step one group toward solution using group manager
-        for (int i = 0; i < _plan.groups.Count; i++)
+        if(!CanAcceptInput()||_finishing||_groupManager==null)return;
+        for(int i=0;i<_plan.groups.Count;i++)
         {
-            if (_groupManager.AdvanceGroupTowardTarget(i))
-            {
-                // Update visuals for the group that was advanced
-                var group = _plan.groups[i];
-                int type = _cellTiles[group[0].y, group[0].x].type;
-                int newState = _groupManager.GetGroupState(i);
-                
-                foreach (var pos in group)
-                {
-                    _boardData.orient[pos.y, pos.x] = newState;
-                    float angle = (type == MirrorMazeGenerator.MIRROR)
-                        ? (newState == MirrorMazeGenerator.BACKSLASH ? 90f : 0f)
-                        : newState * 90f;
-                    var t = _cellTiles[pos.y, pos.x];
-                    _mirrorAngle[t] = angle;
-                    t.SetRotation(angle);
-                    
-                    if (_rotateTweens.TryGetValue(t, out var running) && running != null)
-                        StopCoroutine(running);
-                    _rotateTweens[t] = StartCoroutine(RotateTween(t, t.transform.localEulerAngles.z, angle, 0.18f));
-                }
-                
-                Retrace();
-                return;
-            }
+            if(_groupManager.GetGroupState(i)==_plan.solutionStates[i])continue;
+            StepGroup(i);
+            return;
         }
     }
 }
